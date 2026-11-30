@@ -2087,44 +2087,52 @@ internal fun WorkoutEntryDialog(
     defaultDate: LocalDate,
     initial: ExerciseRecord? = null,
     editingExerciseId: String? = null,
+    showDateShortcut: Boolean = false,
+    onSaved: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val state = viewModel.uiState
+    var recordDate by remember(defaultDate) { mutableStateOf(defaultDate) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
-    var pendingAssociation by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingAssociation by remember { mutableStateOf<Pair<ExerciseRecord, String>?>(null) }
+    fun finishSaved(exercise: ExerciseRecord) {
+        onSaved(exercise.name)
+        onDismiss()
+    }
     val association = pendingAssociation
     if (association != null) {
         AlertDialog(
-            onDismissRequest = onDismiss,
+            onDismissRequest = { finishSaved(association.first) },
             title = { Text("关联训练计划") },
             text = { Text("检测到同名的计划动作，是否将本次手动记录关联到计划？") },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.associateExerciseWithPlan(defaultDate.toString(), association.first, association.second)
-                    onDismiss()
+                    viewModel.associateExerciseWithPlan(recordDate.toString(), association.first.id, association.second)
+                    finishSaved(association.first)
                 }) { Text("关联") }
             },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("暂不关联") } },
+            dismissButton = { TextButton(onClick = { finishSaved(association.first) }) { Text("暂不关联") } },
         )
         return
     }
 
     AddSessionDialog(
-        defaultDate = defaultDate,
+        defaultDate = recordDate,
         initial = initial,
         initialNote = initial?.note ?: "",
         isEditing = editingExerciseId != null,
         sessions = state.data.sessions,
         confirmEnabled = state.loaded && !saving,
         saveError = saveError,
+        onRecordToday = if (showDateShortcut) ({ recordDate = LocalDate.now() }) else null,
         onDismiss = { if (!saving) onDismiss() },
         onConfirm = { date, note, exercise ->
             if (editingExerciseId != null) {
                 viewModel.updateExercise(date, editingExerciseId, exercise, note)
                 onDismiss()
             } else if (!saving) {
-                val planDay = state.data.trainingPlan?.days?.firstOrNull { it.weekday == planDayIndex(defaultDate) }
+                val planDay = state.data.trainingPlan?.days?.firstOrNull { it.weekday == planDayIndex(recordDate) }
                 val completed = completedPlanExerciseIds(state.data.sessions.firstOrNull { it.date == date })
                 val matchingPlan = planDay?.exercises?.firstOrNull {
                     it.name == exercise.name && it.id !in completed && exercise.plannedExerciseId == null
@@ -2134,8 +2142,8 @@ internal fun WorkoutEntryDialog(
                 viewModel.addExercise(date, note, exercise) { error ->
                     saving = false
                     if (error != null) saveError = error.message ?: "保存失败，请重试"
-                    else if (matchingPlan != null) pendingAssociation = exercise.id to matchingPlan.id
-                    else onDismiss()
+                    else if (matchingPlan != null) pendingAssociation = exercise to matchingPlan.id
+                    else finishSaved(exercise)
                 }
             }
         },
@@ -2151,6 +2159,7 @@ private fun AddSessionDialog(
     sessions: List<SessionRecord>,
     confirmEnabled: Boolean,
     saveError: String?,
+    onRecordToday: (() -> Unit)?,
     onDismiss: () -> Unit,
     onConfirm: (String, String, ExerciseRecord) -> Unit,
 ) {
@@ -2164,13 +2173,17 @@ private fun AddSessionDialog(
         title = {
             Column {
                 Text(if (isEditing) "编辑动作" else "记录训练")
-                if (!isEditing && defaultDate != LocalDate.now()) {
+                val isToday = defaultDate == LocalDate.now()
+                if (!isEditing && (onRecordToday != null || !isToday)) {
                     Text(
-                        "记录日期为 $defaultDate（非今天）",
+                        if (isToday) "记录日期为 $defaultDate（今天）" else "记录日期为 $defaultDate（非今天）",
                         modifier = Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = if (isToday) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
                     )
+                    if (!isToday && onRecordToday != null) {
+                        TextButton(onClick = onRecordToday, enabled = confirmEnabled) { Text("记到今天") }
+                    }
                 }
             }
         },

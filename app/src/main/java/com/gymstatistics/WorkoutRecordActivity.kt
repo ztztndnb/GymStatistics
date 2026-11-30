@@ -1,6 +1,7 @@
 package com.gymstatistics
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.gymstatistics.ui.GymDesignTheme
@@ -14,7 +15,13 @@ class WorkoutRecordActivity : ComponentActivity() {
         val date = LocalDate.ofEpochDay(intent.getLongExtra(RECORD_DATE, LocalDate.now().toEpochDay()))
         setContent {
             GymDesignTheme {
-                WorkoutEntryDialog(model, date, onDismiss = { finishAndRemoveTask() })
+                WorkoutEntryDialog(
+                    model,
+                    date,
+                    showDateShortcut = true,
+                    onSaved = { name -> Toast.makeText(applicationContext, "已记录 $name", Toast.LENGTH_SHORT).show() },
+                    onDismiss = { finishAndRemoveTask() },
+                )
             }
         }
     }

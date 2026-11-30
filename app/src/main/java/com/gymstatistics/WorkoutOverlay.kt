@@ -128,6 +128,7 @@ internal object WorkoutOverlay {
     ) {
         val touchSlop = ViewConfiguration.get(button.context).scaledTouchSlop
         val density = button.resources.displayMetrics.density
+        val snapDistance = (20 * density).roundToInt()
         val screen = Rect()
         val location = IntArray(2)
         var downX = 0f
@@ -136,6 +137,29 @@ internal object WorkoutOverlay {
         var initialBottom = 0
         var tracking = false
         var dragging = false
+
+        fun snapOffset(offset: Int, maxOffset: Int): Int {
+            val distanceToFarEdge = maxOffset - offset
+            return when {
+                minOf(offset, distanceToFarEdge) > snapDistance -> offset
+                offset <= distanceToFarEdge -> 0
+                else -> maxOffset
+            }
+        }
+
+        fun moveOverlay(dx: Float, dy: Float, snap: Boolean) {
+            val maxX = (screen.width() - button.width).coerceAtLeast(0)
+            val maxY = (screen.height() - button.height).coerceAtLeast(0)
+            val x = (initialRight - dx).roundToInt().coerceIn(0, maxX)
+            val y = (initialBottom - dy).roundToInt().coerceIn(0, maxY)
+            val nextX = if (snap) snapOffset(x, maxX) else x
+            val nextY = if (snap) snapOffset(y, maxY) else y
+            if (nextX != layout.x || nextY != layout.y) {
+                layout.x = nextX
+                layout.y = nextY
+                manager.updateViewLayout(button, layout)
+            }
+        }
 
         button.setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -156,14 +180,15 @@ internal object WorkoutOverlay {
                     if (dragging || hypot(dx, dy) > touchSlop) {
                         dragging = true
                         view.isPressed = false
-                        layout.x = (initialRight - dx).roundToInt().coerceIn(0, (screen.width() - view.width).coerceAtLeast(0))
-                        layout.y = (initialBottom - dy).roundToInt().coerceIn(0, (screen.height() - view.height).coerceAtLeast(0))
-                        manager.updateViewLayout(view, layout)
+                        moveOverlay(dx, dy, snap = false)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                     view.isPressed = false
                     if (tracking && dragging) {
+                        if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            moveOverlay(event.rawX - downX, event.rawY - downY, snap = true)
+                        }
                         position.edit()
                             .putFloat(RIGHT_OFFSET, layout.x / density)
                             .putFloat(BOTTOM_OFFSET, layout.y / density)
