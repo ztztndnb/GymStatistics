@@ -109,6 +109,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -226,7 +227,6 @@ fun GymApp(viewModel: GymViewModel) {
     var editingExerciseId by remember { mutableStateOf<String?>(null) }
     var prefillExercise by remember { mutableStateOf<ExerciseRecord?>(null) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
-    var pendingPlanAssociation by remember { mutableStateOf<Pair<String, String>?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var dragDirection by remember { mutableStateOf(0) }
     var lastDragDirection by remember { mutableStateOf(0) }
@@ -245,14 +245,7 @@ fun GymApp(viewModel: GymViewModel) {
         prefillExercise = null
         showAdd = true
     }
-    LaunchedEffect(WorkoutOverlay.recordRequested, state.loaded) {
-        if (WorkoutOverlay.recordRequested && state.loaded) {
-            navigation = navigation.selectTab(MainTab.HOME)
-            showCalendar = false
-            if (!showAdd) openRecord()
-            WorkoutOverlay.recordOpened()
-        }
-    }
+    SideEffect { WorkoutOverlay.recordDate = selectedDate }
 
     GymDesignTheme(enabled = screen in setOf(Screen.MAIN, Screen.PLAN, Screen.BODY, Screen.BODY_EDITOR, Screen.STATS, Screen.HISTORY, Screen.NUTRITION)) {
     Scaffold(
@@ -476,26 +469,12 @@ fun GymApp(viewModel: GymViewModel) {
                         )
                     }
                     if (showAdd) {
-                        AddSessionDialog(
+                        WorkoutEntryDialog(
+                            viewModel = viewModel,
                             defaultDate = selectedDate,
                             initial = prefillExercise,
-                            initialNote = prefillExercise?.note ?: "",
-                            isEditing = editingExerciseId != null,
-                            sessions = state.data.sessions,
+                            editingExerciseId = editingExerciseId,
                             onDismiss = { showAdd = false; editingExerciseId = null; prefillExercise = null },
-                            onConfirm = { date, note, exercise ->
-                                if (editingExerciseId != null) viewModel.updateExercise(date, editingExerciseId!!, exercise, note)
-                                else {
-                                    val planDay = state.data.trainingPlan?.days?.firstOrNull { it.weekday == planDayIndex(selectedDate) }
-                                    val completed = completedPlanExerciseIds(state.data.sessions.firstOrNull { it.date == date })
-                                    val matchingPlan = planDay?.exercises?.firstOrNull {
-                                        it.name == exercise.name && it.id !in completed && exercise.plannedExerciseId == null
-                                    }
-                                    viewModel.addExercise(date, note, exercise)
-                                    if (matchingPlan != null) pendingPlanAssociation = exercise.id to matchingPlan.id
-                                }
-                                showAdd = false; editingExerciseId = null; prefillExercise = null
-                            },
                         )
                     }
                     if (confirmDeleteId != null) {
@@ -579,22 +558,6 @@ fun GymApp(viewModel: GymViewModel) {
         }
     }
 
-    }
-
-    val association = pendingPlanAssociation
-    if (association != null) {
-        AlertDialog(
-            onDismissRequest = { pendingPlanAssociation = null },
-            title = { Text("关联训练计划") },
-            text = { Text("检测到同名的计划动作，是否将本次手动记录关联到计划？") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.associateExerciseWithPlan(selectedDate.toString(), association.first, association.second)
-                    pendingPlanAssociation = null
-                }) { Text("关联") }
-            },
-            dismissButton = { TextButton(onClick = { pendingPlanAssociation = null }) { Text("暂不关联") } },
-        )
     }
 
     LaunchedEffect(state.message) {
@@ -2119,12 +2082,75 @@ private class ExerciseDraft(initial: ExerciseRecord? = null) {
 }
 
 @Composable
+internal fun WorkoutEntryDialog(
+    viewModel: GymViewModel,
+    defaultDate: LocalDate,
+    initial: ExerciseRecord? = null,
+    editingExerciseId: String? = null,
+    onDismiss: () -> Unit,
+) {
+    val state = viewModel.uiState
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
+    var pendingAssociation by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val association = pendingAssociation
+    if (association != null) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("关联训练计划") },
+            text = { Text("检测到同名的计划动作，是否将本次手动记录关联到计划？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.associateExerciseWithPlan(defaultDate.toString(), association.first, association.second)
+                    onDismiss()
+                }) { Text("关联") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("暂不关联") } },
+        )
+        return
+    }
+
+    AddSessionDialog(
+        defaultDate = defaultDate,
+        initial = initial,
+        initialNote = initial?.note ?: "",
+        isEditing = editingExerciseId != null,
+        sessions = state.data.sessions,
+        confirmEnabled = state.loaded && !saving,
+        saveError = saveError,
+        onDismiss = { if (!saving) onDismiss() },
+        onConfirm = { date, note, exercise ->
+            if (editingExerciseId != null) {
+                viewModel.updateExercise(date, editingExerciseId, exercise, note)
+                onDismiss()
+            } else if (!saving) {
+                val planDay = state.data.trainingPlan?.days?.firstOrNull { it.weekday == planDayIndex(defaultDate) }
+                val completed = completedPlanExerciseIds(state.data.sessions.firstOrNull { it.date == date })
+                val matchingPlan = planDay?.exercises?.firstOrNull {
+                    it.name == exercise.name && it.id !in completed && exercise.plannedExerciseId == null
+                }
+                saving = true
+                saveError = null
+                viewModel.addExercise(date, note, exercise) { error ->
+                    saving = false
+                    if (error != null) saveError = error.message ?: "保存失败，请重试"
+                    else if (matchingPlan != null) pendingAssociation = exercise.id to matchingPlan.id
+                    else onDismiss()
+                }
+            }
+        },
+    )
+}
+
+@Composable
 private fun AddSessionDialog(
     defaultDate: LocalDate,
     initial: ExerciseRecord?,
     initialNote: String,
     isEditing: Boolean,
     sessions: List<SessionRecord>,
+    confirmEnabled: Boolean,
+    saveError: String?,
     onDismiss: () -> Unit,
     onConfirm: (String, String, ExerciseRecord) -> Unit,
 ) {
@@ -2171,10 +2197,13 @@ private fun AddSessionDialog(
                     label = { Text("备注(可选)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (saveError != null) {
+                    Text(saveError, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = confirmEnabled, onClick = {
                 val rec = ExerciseRecord(
                     name = exercise.name.trim(),
                     id = initial?.id ?: UUID.randomUUID().toString(),

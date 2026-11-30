@@ -116,7 +116,7 @@ test("import regenerates blank and colliding exercise IDs", () => {
 test("exercise notes are stored on and loaded from the individual exercise", () => {
   assert.match(modelsSource, /data class ExerciseRecord\([\s\S]*val note: String = ""/);
   assert.match(viewModelSource, /updated\.copy\(id = exerciseId, note = note\.trim\(\)\)/);
-  assert.match(gymAppSource, /initialNote = prefillExercise\?\.note \?: ""/);
+  assert.match(gymAppSource, /initialNote = initial\?\.note \?: ""/);
   assert.match(gymAppSource, /note = note\.trim\(\)/);
 });
 

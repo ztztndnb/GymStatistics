@@ -1,5 +1,6 @@
 package com.gymstatistics
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -21,6 +22,7 @@ import android.widget.ImageView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -31,10 +33,10 @@ internal object WorkoutOverlay {
 
     var isTraining by mutableStateOf(false)
         private set
-    var recordRequested by mutableStateOf(false)
-        private set
+    var recordDate: LocalDate = LocalDate.now()
 
     private var window: Pair<WindowManager, ImageButton>? = null
+    private var visibleActivities = 0
 
     fun start() {
         isTraining = true
@@ -42,19 +44,25 @@ internal object WorkoutOverlay {
 
     fun stop() {
         isTraining = false
-        recordRequested = false
         hide()
     }
 
-    fun checkPermission(context: Context) {
+    private fun checkPermission(context: Context) {
         if (isTraining && !Settings.canDrawOverlays(context)) stop()
     }
 
-    fun recordOpened() {
-        recordRequested = false
+    fun onActivityStarted(activity: Activity) {
+        visibleActivities++
+        hide()
+        checkPermission(activity)
     }
 
-    fun show(context: Context) {
+    fun onActivityStopped(activity: Activity) {
+        visibleActivities--
+        if (visibleActivities == 0 && !activity.isChangingConfigurations) show(activity.applicationContext)
+    }
+
+    private fun show(context: Context) {
         checkPermission(context)
         if (!isTraining || window != null) return
 
@@ -80,11 +88,10 @@ internal object WorkoutOverlay {
                 null,
             )
             setOnClickListener {
-                val launch = Intent(context, MainActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                )
+                val launch = Intent(context, WorkoutRecordActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(WorkoutRecordActivity.RECORD_DATE, recordDate.toEpochDay())
                 context.startActivity(launch)
-                recordRequested = true
             }
         }
         val density = windowContext.resources.displayMetrics.density
@@ -171,7 +178,7 @@ internal object WorkoutOverlay {
         }
     }
 
-    fun hide() {
+    private fun hide() {
         window?.let { (manager, button) -> manager.removeViewImmediate(button) }
         window = null
     }

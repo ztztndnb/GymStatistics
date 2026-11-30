@@ -147,9 +147,11 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Add a single action to the day (merge into same-date session). */
-    fun addExercise(date: String, note: String, exercise: ExerciseRecord) {
+    fun addExercise(date: String, note: String, exercise: ExerciseRecord, completed: (Exception?) -> Unit = {}) {
         if (date.isBlank() || exercise.name.isBlank()) {
-            uiState = uiState.copy(message = "请填写动作名称")
+            val error = IllegalArgumentException("请填写动作名称")
+            uiState = uiState.copy(message = error.message)
+            completed(error)
             return
         }
         val withId = exercise.copy(
@@ -170,8 +172,10 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                 exercises = listOf(withId),
             )
         }
-        persist(current.copy(sessions = newSessions))
-        uiState = uiState.copy(message = "已保存 ${exercise.name}")
+        persist(current.copy(sessions = newSessions)) { error ->
+            if (error == null) uiState = uiState.copy(message = "已保存 ${exercise.name}")
+            completed(error)
+        }
     }
 
     fun reorderExercises(date: String, exerciseId: String, direction: Int) {
@@ -584,10 +588,10 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun persist(newData: WorkoutData) {
+    private fun persist(newData: WorkoutData, completed: (Exception?) -> Unit = {}) {
         val before = uiState.data
         val after = normalizeWorkoutIds(newData)
-        enqueueWrite({ current -> rebaseWorkoutChanges(before, after, current) }, optimistic = true)
+        enqueueWrite({ current -> rebaseWorkoutChanges(before, after, current) }, optimistic = true, completed = completed)
     }
 
     /** Body changes and imports are published only after the write succeeds. */

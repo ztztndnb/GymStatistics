@@ -1,3 +1,8 @@
 <resources>
     <style name="Theme.GymStatistics" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.GymStatistics.RecordOverlay">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>
