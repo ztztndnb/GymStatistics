@@ -34,6 +34,7 @@ import com.gymstatistics.data.exerciseRecordForPlan
 import com.gymstatistics.data.planDayIndex
 import com.gymstatistics.data.reorderManualExercises
 import com.gymstatistics.server.LanSyncServer
+import com.gymstatistics.server.generateSyncToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -51,6 +52,7 @@ data class UiState(
     val loaded: Boolean = false,
     val syncEnabled: Boolean = false,
     val syncUrl: String? = null,
+    val syncToken: String? = null,
     val message: String? = null,
     val foodAnalyses: List<FoodAnalysisRecord> = emptyList(),
     val deepSeekKeyConfigured: Boolean = false,
@@ -82,23 +84,31 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     private var seedDemo = false
     private var autoSync = false
 
+    private val initialLoad: Job
+
     var uiState by mutableStateOf(UiState())
         private set
 
     init {
-        viewModelScope.launch {
-            var data = repo.load()
+        initialLoad = viewModelScope.launch {
+            val report = repo.loadWithReport()
+            var data = report.data
             if (seedDemo && data.sessions.isEmpty()) {
                 data = demoData()
                 repo.save(data)
             }
             savedData = data
+            val corruptNotice = report.corruptBackupName?.let {
+                "本地训练数据文件已损坏，已备份为 $it，可通过备份重新导入"
+            }
             uiState = uiState.copy(
                 data = data,
                 loaded = true,
+                message = corruptNotice ?: uiState.message,
                 foodAnalyses = foodRepo.load().sortedByDescending { it.createdAt },
                 deepSeekKeyConfigured = aiSettings.getApiKey() != null,
             )
+            if (pendingWrites.isNotEmpty()) publishPendingWrites()
             if (autoSync) setSync(true)
         }
     }
@@ -557,34 +567,54 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSync(enabled: Boolean) {
         if (enabled) {
-            if (server == null) {
-                viewModelScope.launch(Dispatchers.IO) {
+            val existing = server
+            if (existing == null) {
+                viewModelScope.launch {
                     try {
-                        val s = LanSyncServer(getApplication(), SYNC_PORT, { uiState.data }) { incoming, mode, overwrite, trainingPlan, body ->
-                            runBlocking { importBackup(incoming, mode, overwrite, trainingPlan, body) }
+                        val token = generateSyncToken()
+                        val started = withContext(Dispatchers.IO) {
+                            val s = LanSyncServer(
+                                context = getApplication(),
+                                port = SYNC_PORT,
+                                dataProvider = { uiState.data },
+                                importHandler = { incoming, mode, overwrite, trainingPlan, body ->
+                                    runBlocking { importBackup(incoming, mode, overwrite, trainingPlan, body) }
+                                },
+                                authToken = token,
+                            )
+                            s.start(500, false)
+                            s
                         }
-                        s.start(500, false)
-                        server = s
+                        server = started
+                        val ip = withContext(Dispatchers.IO) { lanIp(getApplication()) }
                         uiState = uiState.copy(
                             syncEnabled = true,
-                            syncUrl = "http://${lanIp(getApplication())}:$SYNC_PORT",
+                            syncToken = started.authToken,
+                            syncUrl = "http://$ip:$SYNC_PORT/?token=${started.authToken}",
                         )
                     } catch (e: Exception) {
                         uiState = uiState.copy(message = "同步开启失败: ${e.message}")
                     }
                 }
             } else {
-                uiState = uiState.copy(
-                    syncEnabled = true,
-                    syncUrl = "http://${lanIp(getApplication())}:$SYNC_PORT",
-                )
+                viewModelScope.launch {
+                    val ip = withContext(Dispatchers.IO) { lanIp(getApplication()) }
+                    uiState = uiState.copy(
+                        syncEnabled = true,
+                        syncToken = existing.authToken,
+                        syncUrl = "http://$ip:$SYNC_PORT/?token=${existing.authToken}",
+                    )
+                }
             }
         } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                try { server?.stop() } catch (_: Exception) {}
-                server = null
+            val running = server
+            server = null
+            uiState = uiState.copy(syncEnabled = false, syncToken = null, syncUrl = null)
+            if (running != null) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    try { running.stop() } catch (_: Exception) {}
+                }
             }
-            uiState = uiState.copy(syncEnabled = false, syncUrl = null)
         }
     }
 
@@ -597,9 +627,10 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     /** Body changes and imports are published only after the write succeeds. */
     private fun enqueueWrite(change: (WorkoutData) -> WorkoutData, optimistic: Boolean, completed: (Exception?) -> Unit = {}) {
         pendingWrites.add(PendingWrite(change, optimistic, completed))
-        publishPendingWrites()
+        if (uiState.loaded) publishPendingWrites()
         if (saveTail?.isActive == true) return
         saveTail = viewModelScope.launch {
+            initialLoad.join()
             while (pendingWrites.isNotEmpty()) {
                 val request = pendingWrites.first()
                 val error = try {

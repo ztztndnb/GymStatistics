@@ -26,40 +26,90 @@ import java.time.LocalDate
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+internal fun clampOverlayOffset(
+    offset: Int,
+    maxOffset: Int,
+    snapDistance: Int = 0,
+    snap: Boolean = false,
+): Int {
+    val safeMax = maxOffset.coerceAtLeast(0)
+    val clamped = offset.coerceIn(0, safeMax)
+    if (!snap || snapDistance <= 0) return clamped
+    val distanceToFarEdge = safeMax - clamped
+    return when {
+        minOf(clamped, distanceToFarEdge) > snapDistance -> clamped
+        clamped <= distanceToFarEdge -> 0
+        else -> safeMax
+    }
+}
+
 internal object WorkoutOverlay {
     private const val POSITION_PREFS = "workout_overlay_position"
     private const val RIGHT_OFFSET = "right_offset_dp"
     private const val BOTTOM_OFFSET = "bottom_offset_dp"
 
+    private data class ActiveOverlay(
+        val manager: WindowManager,
+        val button: ImageButton,
+        val layout: WindowManager.LayoutParams,
+    )
+
     var isTraining by mutableStateOf(false)
         private set
     var recordDate: LocalDate = LocalDate.now()
 
-    private var window: Pair<WindowManager, ImageButton>? = null
+    private var appContext: Context? = null
+    private var window: ActiveOverlay? = null
     private var visibleActivities = 0
 
-    fun start() {
+    fun start(context: Context) {
+        appContext = context.applicationContext
         isTraining = true
+        WorkoutForegroundService.start(context)
     }
 
-    fun stop() {
+    fun stop(context: Context? = null) {
+        val target = context?.applicationContext ?: appContext
         isTraining = false
         hide()
+        if (target != null) {
+            WorkoutForegroundService.stop(target)
+        }
     }
 
     private fun checkPermission(context: Context) {
-        if (isTraining && !Settings.canDrawOverlays(context)) stop()
+        if (isTraining && !Settings.canDrawOverlays(context)) stop(context)
     }
 
     fun onActivityStarted(activity: Activity) {
+        appContext = activity.applicationContext
         visibleActivities++
         hide()
         checkPermission(activity)
     }
 
     fun onActivityStopped(activity: Activity) {
-        visibleActivities--
+        visibleActivities = (visibleActivities - 1).coerceAtLeast(0)
         if (visibleActivities == 0 && !activity.isChangingConfigurations) show(activity.applicationContext)
+    }
+
+    fun clampToDisplayBounds() {
+        val active = window ?: return
+        val screen = Rect()
+        active.button.getWindowVisibleDisplayFrame(screen)
+        val displayWidth = if (screen.width() > 0) screen.width() else active.button.resources.displayMetrics.widthPixels
+        val displayHeight = if (screen.height() > 0) screen.height() else active.button.resources.displayMetrics.heightPixels
+        val buttonWidth = if (active.button.width > 0) active.button.width else active.layout.width
+        val buttonHeight = if (active.button.height > 0) active.button.height else active.layout.height
+        val maxX = (displayWidth - buttonWidth).coerceAtLeast(0)
+        val maxY = (displayHeight - buttonHeight).coerceAtLeast(0)
+        val nextX = clampOverlayOffset(active.layout.x, maxX)
+        val nextY = clampOverlayOffset(active.layout.y, maxY)
+        if (nextX != active.layout.x || nextY != active.layout.y) {
+            active.layout.x = nextX
+            active.layout.y = nextY
+            runCatching { active.manager.updateViewLayout(active.button, active.layout) }
+        }
     }
 
     private fun show(context: Context) {
@@ -94,9 +144,12 @@ internal object WorkoutOverlay {
                 context.startActivity(launch)
             }
         }
-        val density = windowContext.resources.displayMetrics.density
+        val metrics = windowContext.resources.displayMetrics
+        val density = metrics.density
         val diameter = (56 * density).roundToInt()
         val position = context.getSharedPreferences(POSITION_PREFS, Context.MODE_PRIVATE)
+        val maxX = (metrics.widthPixels - diameter).coerceAtLeast(0)
+        val maxY = (metrics.heightPixels - diameter).coerceAtLeast(0)
         val layout = WindowManager.LayoutParams(
             diameter,
             diameter,
@@ -105,18 +158,18 @@ internal object WorkoutOverlay {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.RIGHT or Gravity.BOTTOM
-            x = (position.getFloat(RIGHT_OFFSET, 16f) * density).roundToInt()
-            y = (position.getFloat(BOTTOM_OFFSET, 112f) * density).roundToInt()
+            x = clampOverlayOffset((position.getFloat(RIGHT_OFFSET, 16f) * density).roundToInt(), maxX)
+            y = clampOverlayOffset((position.getFloat(BOTTOM_OFFSET, 112f) * density).roundToInt(), maxY)
             setTitle("GymStatisticsWorkoutOverlay")
         }
         enableDragging(button, manager, layout, position)
         try {
             manager.addView(button, layout)
-            window = manager to button
+            window = ActiveOverlay(manager, button, layout)
         } catch (_: WindowManager.BadTokenException) {
-            stop()
+            stop(context)
         } catch (_: SecurityException) {
-            stop()
+            stop(context)
         }
     }
 
@@ -138,22 +191,13 @@ internal object WorkoutOverlay {
         var tracking = false
         var dragging = false
 
-        fun snapOffset(offset: Int, maxOffset: Int): Int {
-            val distanceToFarEdge = maxOffset - offset
-            return when {
-                minOf(offset, distanceToFarEdge) > snapDistance -> offset
-                offset <= distanceToFarEdge -> 0
-                else -> maxOffset
-            }
-        }
-
         fun moveOverlay(dx: Float, dy: Float, snap: Boolean) {
             val maxX = (screen.width() - button.width).coerceAtLeast(0)
             val maxY = (screen.height() - button.height).coerceAtLeast(0)
-            val x = (initialRight - dx).roundToInt().coerceIn(0, maxX)
-            val y = (initialBottom - dy).roundToInt().coerceIn(0, maxY)
-            val nextX = if (snap) snapOffset(x, maxX) else x
-            val nextY = if (snap) snapOffset(y, maxY) else y
+            val rawX = (initialRight - dx).roundToInt()
+            val rawY = (initialBottom - dy).roundToInt()
+            val nextX = clampOverlayOffset(rawX, maxX, snapDistance, snap)
+            val nextY = clampOverlayOffset(rawY, maxY, snapDistance, snap)
             if (nextX != layout.x || nextY != layout.y) {
                 layout.x = nextX
                 layout.y = nextY
@@ -204,7 +248,7 @@ internal object WorkoutOverlay {
     }
 
     private fun hide() {
-        window?.let { (manager, button) -> manager.removeViewImmediate(button) }
+        window?.let { active -> runCatching { active.manager.removeViewImmediate(active.button) } }
         window = null
     }
 }

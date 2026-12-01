@@ -1,13 +1,13 @@
 package com.gymstatistics.data
 
 import android.content.Context
+import android.util.AtomicFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
-import android.util.AtomicFile
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 object AppJson {
     val json: Json = Json {
@@ -24,16 +24,25 @@ class WorkoutRepository(private val context: Context) {
     private val file: File
         get() = File(context.filesDir, "workouts.json")
 
-    suspend fun load(): WorkoutData = withContext(Dispatchers.IO) { mutex.withLock {
+    suspend fun load(): WorkoutData = loadWithReport().data
+
+    suspend fun loadWithReport(): WorkoutLoadResult = withContext(Dispatchers.IO) { mutex.withLock {
         val atomic = AtomicFile(file)
         if (file.exists() || File(file.path + ".bak").exists()) {
             try {
-                normalizeWorkoutIds(AppJson.json.decodeFromString(WorkoutData.serializer(), atomic.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }))
-            } catch (e: Exception) {
-                WorkoutData()
+                val decoded = normalizeWorkoutIds(
+                    AppJson.json.decodeFromString(
+                        WorkoutData.serializer(),
+                        atomic.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() },
+                    ),
+                )
+                WorkoutLoadResult(decoded)
+            } catch (_: Exception) {
+                val backup = backupCorruptFile(file)
+                WorkoutLoadResult(WorkoutData(), corruptBackupName = backup?.name)
             }
         } else {
-            WorkoutData()
+            WorkoutLoadResult(WorkoutData())
         }
     } }
 

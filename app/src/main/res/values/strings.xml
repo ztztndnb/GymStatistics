@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">GymStatistics</string>
     <string name="workout_overlay_record">记录动作</string>
+    <string name="workout_service_channel_name">训练悬浮窗保活</string>
+    <string name="workout_service_title">训练进行中</string>
+    <string name="workout_service_text">切换其他应用时可通过悬浮窗快速记录动作</string>
+    <string name="workout_service_stop">结束训练</string>
 </resources>

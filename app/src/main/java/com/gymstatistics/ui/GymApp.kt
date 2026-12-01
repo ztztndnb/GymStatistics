@@ -235,7 +235,7 @@ fun GymApp(viewModel: GymViewModel) {
     val scope = rememberCoroutineScope()
     val overlayPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Settings.canDrawOverlays(context)) {
-            WorkoutOverlay.start()
+            WorkoutOverlay.start(context)
         } else {
             Toast.makeText(context, "授予悬浮窗权限后才能开始训练", Toast.LENGTH_SHORT).show()
         }
@@ -257,9 +257,9 @@ fun GymApp(viewModel: GymViewModel) {
                     onSelect = { navigation = navigation.selectTab(it) },
                     onToggleTraining = {
                         if (WorkoutOverlay.isTraining) {
-                            WorkoutOverlay.stop()
+                            WorkoutOverlay.stop(context)
                         } else if (Settings.canDrawOverlays(context)) {
-                            WorkoutOverlay.start()
+                            WorkoutOverlay.start(context)
                         } else {
                             val permissionIntent = Intent(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -1747,16 +1747,27 @@ private fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
 
             val url = state.syncUrl
+            val token = state.syncToken
             if (state.syncEnabled && url != null) {
                 Text("电脑浏览器访问(同一 WiFi/局域网):", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.height(6.dp))
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        url,
-                        modifier = Modifier.padding(14.dp),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                    )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            url,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                        if (!token.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "本次配对码：$token",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Button(
