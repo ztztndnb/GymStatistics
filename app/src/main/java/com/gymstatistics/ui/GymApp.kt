@@ -144,7 +144,7 @@ fun GymApp(viewModel: GymViewModel) {
     }
     SideEffect { WorkoutOverlay.recordDate = selectedDate }
 
-    GymDesignTheme(enabled = screen in setOf(Screen.MAIN, Screen.PLAN, Screen.BODY, Screen.BODY_EDITOR, Screen.STATS, Screen.HISTORY, Screen.NUTRITION)) {
+    GymDesignTheme {
         Scaffold(
             bottomBar = {
                 if (navigation.showBottomNavigation) {

@@ -22,22 +22,64 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+internal fun gymLightColorScheme(): ColorScheme = lightColorScheme(
+    primary = Color(0xFF7553AA),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFF1ECF8),
+    onPrimaryContainer = Color(0xFF65438D),
+    secondary = Color(0xFF625A70),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFECE7F4),
+    onSecondaryContainer = Color(0xFF3E3452),
+    background = Color.White,
+    surface = Color.White,
+    onSurface = Color(0xFF202321),
+    onSurfaceVariant = Color(0xFF69706B),
+    surfaceVariant = Color(0xFFEDF0EC),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF8F9F7),
+    surfaceContainer = Color(0xFFF4F6F3),
+    surfaceContainerHigh = Color(0xFFF0F2EF),
+    surfaceContainerHighest = Color(0xFFE7EAE6),
+    outline = Color(0xFF727B73),
+    outlineVariant = Color(0xFFE9ECE8),
+    tertiary = Color(0xFF8A5B14),
+    tertiaryContainer = Color(0xFFFCF6EB),
+)
+
+internal fun gymDarkColorScheme(): ColorScheme = darkColorScheme(
+    primary = Color(0xFFCDB2ED),
+    onPrimary = Color(0xFF261733),
+    primaryContainer = Color(0xFF382A46),
+    onPrimaryContainer = Color(0xFFE9DDFF),
+    secondary = Color(0xFFBDC5BD),
+    onSecondary = Color(0xFF242B26),
+    secondaryContainer = Color(0xFF2F3631),
+    onSecondaryContainer = Color(0xFFE2E8E2),
+    background = Color(0xFF171A18),
+    surface = Color(0xFF171A18),
+    onSurface = Color(0xFFF1F3F0),
+    onSurfaceVariant = Color(0xFFBDC5BD),
+    surfaceVariant = Color(0xFF2B312D),
+    surfaceContainerLowest = Color(0xFF111412),
+    surfaceContainerLow = Color(0xFF202522),
+    surfaceContainer = Color(0xFF252A27),
+    surfaceContainerHigh = Color(0xFF2A302C),
+    surfaceContainerHighest = Color(0xFF333A35),
+    outline = Color(0xFF9AA59C),
+    outlineVariant = Color(0xFF363D37),
+    tertiary = Color(0xFFE7BD79),
+    tertiaryContainer = Color(0xFF332B1E),
+)
+
+@Composable
+internal fun gymCardColors(): CardColors =
+    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+
 @Composable
 internal fun GymDesignTheme(enabled: Boolean = true, content: @Composable () -> Unit) {
     if (!enabled) { content(); return }
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(0xFFCDB2ED), onPrimary = Color(0xFF261733), primaryContainer = Color(0xFF382A46),
-        background = Color(0xFF171A18), surface = Color(0xFF171A18), onSurface = Color(0xFFF1F3F0),
-        onSurfaceVariant = Color(0xFFBDC5BD), surfaceContainerLow = Color(0xFF202522),
-        surfaceContainerHigh = Color(0xFF2A302C), outline = Color(0xFF9AA59C), outlineVariant = Color(0xFF363D37),
-        tertiary = Color(0xFFE7BD79), tertiaryContainer = Color(0xFF332B1E),
-    ) else lightColorScheme(
-        primary = Color(0xFF7553AA), onPrimary = Color.White, primaryContainer = Color(0xFFF1ECF8), onPrimaryContainer = Color(0xFF65438D),
-        background = Color.White, surface = Color.White, onSurface = Color(0xFF202321),
-        onSurfaceVariant = Color(0xFF69706B), surfaceContainerLow = Color(0xFFF8F9F7),
-        surfaceContainerHigh = Color(0xFFF0F2EF), outline = Color(0xFF727B73), outlineVariant = Color(0xFFE9ECE8),
-        tertiary = Color(0xFF8A5B14), tertiaryContainer = Color(0xFFFCF6EB),
-    )
+    val colors = if (isSystemInDarkTheme()) gymDarkColorScheme() else gymLightColorScheme()
     MaterialTheme(colorScheme = colors, content = content)
 }
 

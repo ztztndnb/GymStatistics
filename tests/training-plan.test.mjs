@@ -160,7 +160,7 @@ test("LAN sync includes plan data and keeps date imports session-scoped", () => 
 });
 
 test("release metadata and README are bumped for the current release", () => {
-  assert.match(buildSource, /versionCode = 86/);
-  assert.match(buildSource, /versionName = "1\.5\.12"/);
-  assert.match(readmeSource, /GymStatistics 1\.5\.12\.apk/);
+  assert.match(buildSource, /versionCode = 87/);
+  assert.match(buildSource, /versionName = "1\.6\.0"/);
+  assert.match(readmeSource, /GymStatistics 1\.6\.0\.apk/);
 });

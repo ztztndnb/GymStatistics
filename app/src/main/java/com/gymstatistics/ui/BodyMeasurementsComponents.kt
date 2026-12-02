@@ -51,7 +51,7 @@ internal fun BodyDaySummary(data: BodyData?, date: LocalDate, loaded: Boolean, o
 }
 
 @Composable
-internal fun BodyChangesCard(body: BodyData?, today: LocalDate) {
+internal fun BodyChangesCard(body: BodyData?, today: LocalDate, showDivider: Boolean = false) {
     val data = body ?: BodyData()
     var metricId by remember { mutableStateOf("weight") }
     val metric = data.metrics.find { it.id == metricId } ?: data.metrics.firstOrNull()
@@ -60,7 +60,7 @@ internal fun BodyChangesCard(body: BodyData?, today: LocalDate) {
     val points = remember(data, metric, range, today) { bodyPoints(data, metric?.id.orEmpty(), listOf(30, 90, null)[range], today) }
     val all = remember(data, metric, today) { bodyPoints(data, metric?.id.orEmpty(), null, today) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("身体变化", style = MaterialTheme.typography.titleMedium)
+        Text("身体变化", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("按实际测量日期展示；未记录日期不补零。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             FilledTonalButton(
@@ -96,6 +96,9 @@ internal fun BodyChangesCard(body: BodyData?, today: LocalDate) {
         }
         GymOptionRow(options = listOf("近30天", "近90天", "全部"), selected = range, onSelect = { range = it })
         BodyTrendChart(points, metric?.unit.orEmpty())
+        if (showDivider) {
+            HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        }
     }
 }
 

@@ -150,7 +150,11 @@ internal fun FoodAnalysisReport(
                     if (record.items.isNotEmpty()) {
                         Text("食材明细", style = MaterialTheme.typography.titleLarge)
                         record.items.forEachIndexed { index, item ->
-                            Card(modifier = Modifier.fillMaxWidth().clickable { onEditItem(index) }) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable { onEditItem(index) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = gymCardColors(),
+                            ) {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(item.name, style = MaterialTheme.typography.titleMedium)
@@ -166,7 +170,11 @@ internal fun FoodAnalysisReport(
                         }
                     }
                     Text("说明", style = MaterialTheme.typography.titleLarge)
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = gymCardColors(),
+                    ) {
                         Text(
                             record.uncertaintyNote.ifBlank { "营养数据由 AI 估算，可在食材明细中修改重量和每 100g 营养值。" },
                             modifier = Modifier.padding(14.dp),
@@ -258,14 +266,21 @@ private fun FoodNutritionSummary(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Brush.horizontalGradient(listOf(Color(0xFFE9FBF4), Color(0xFFF9FFFC))))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    ),
+                )
                 .onGloballyPositioned {
                     val position = it.positionInRoot()
                     onEnergyBottomChanged(position.y + it.size.height)
                 }
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
-            Text("🔥  ${formatNumber(nutrition.energyKcal)} 千卡", fontSize = 30.sp)
+            Text("🔥  ${formatNumber(nutrition.energyKcal)} 千卡", fontSize = 30.sp, color = MaterialTheme.colorScheme.onSurface)
         }
         Row(
             modifier = Modifier
@@ -292,7 +307,11 @@ private fun FoodNutritionGrid(
     nutrients.chunked(3).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { nutrient ->
-                Card(modifier = Modifier.weight(1f)) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = gymCardColors(),
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -413,7 +432,11 @@ internal fun FoodAnalysisHistory(
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(records, key = { it.id }) { record ->
             val totals = FoodAnalysisCalculator.total(record)
-            Card(modifier = Modifier.fillMaxWidth().clickable { onOpen(record) }) {
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { onOpen(record) },
+                shape = RoundedCornerShape(16.dp),
+                colors = gymCardColors(),
+            ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(record.foodName, style = MaterialTheme.typography.titleMedium)

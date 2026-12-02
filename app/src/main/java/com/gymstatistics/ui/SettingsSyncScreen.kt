@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,6 +121,7 @@ internal fun SettingsPage(
 
     BackHandler { onBack() }
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -126,6 +129,10 @@ internal fun SettingsPage(
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
     ) { padding ->
@@ -136,7 +143,7 @@ internal fun SettingsPage(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
-            Text("训练模式", style = MaterialTheme.typography.titleMedium)
+            Text("训练模式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
             WorkoutModeSwitch(
                 selected = selectedWorkoutMode,
@@ -144,9 +151,13 @@ internal fun SettingsPage(
                 horizontalPadding = 0.dp,
             )
             Spacer(Modifier.height(24.dp))
-            Text("AI 食物分析", style = MaterialTheme.typography.titleMedium)
+            Text("AI 食物分析", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = gymCardColors(),
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("AI 接口与模型", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
@@ -156,15 +167,23 @@ internal fun SettingsPage(
                         fontSize = 13.sp,
                     )
                     Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = { showKeyDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { showKeyDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(if (keyConfigured) "修改 AI 配置" else "配置 API Key")
                     }
                 }
             }
             Spacer(Modifier.height(24.dp))
-            Text("数据与同步", style = MaterialTheme.typography.titleMedium)
+            Text("数据与同步", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = gymCardColors(),
+            ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("本机备份与恢复", fontWeight = FontWeight.SemiBold)
                     Text(
@@ -175,6 +194,7 @@ internal fun SettingsPage(
                     Button(
                         enabled = !exportBusy,
                         onClick = { exportJsonLauncher.launch(backupFileName("json")) },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("导出本机 JSON 备份")
@@ -182,6 +202,7 @@ internal fun SettingsPage(
                     OutlinedButton(
                         enabled = !exportBusy,
                         onClick = { exportCsvLauncher.launch(backupFileName("csv")) },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("导出训练 CSV 表格")
@@ -189,6 +210,7 @@ internal fun SettingsPage(
                     OutlinedButton(
                         enabled = !exportBusy,
                         onClick = localImport.launchPicker,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("从本机文件恢复备份")
@@ -197,7 +219,11 @@ internal fun SettingsPage(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = onSync, modifier = Modifier.fillMaxWidth()) { Text("局域网同步") }
+            OutlinedButton(
+                onClick = onSync,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("局域网同步") }
         }
     }
 
@@ -226,20 +252,29 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
     BackHandler { onBack() }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 title = { Text("局域网同步", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = gymCardColors(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("局域网同步", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text("局域网同步", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Switch(checked = syncState.syncEnabled, onCheckedChange = { viewModel.setSync(it) })
                     }
                     Text(
@@ -257,7 +292,11 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
             if (syncState.syncEnabled && url != null) {
                 Text("电脑浏览器访问(同一 WiFi/局域网):", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.height(6.dp))
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = gymCardColors(),
+                ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             url,
@@ -281,6 +320,7 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
                         clipboard.setText(AnnotatedString(url))
                         copied = true
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(if (copied) "已复制链接" else "复制链接")
@@ -300,7 +340,11 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = localImport.launchPicker, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = localImport.launchPicker,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text("从文件导入数据")
             }
             localImport.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
