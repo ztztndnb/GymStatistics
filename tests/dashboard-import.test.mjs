@@ -5,7 +5,15 @@ import vm from "node:vm";
 
 const dashboardHtml = fs.readFileSync(new URL("../app/src/main/assets/dashboard.html", import.meta.url), "utf8");
 const dashboardScript = dashboardHtml.match(/<script>([\s\S]*)<\/script>/)[1];
-const gymAppSource = fs.readFileSync(new URL("../app/src/main/java/com/gymstatistics/ui/GymApp.kt", import.meta.url), "utf8");
+const gymAppSource = [
+  "../app/src/main/java/com/gymstatistics/ui/GymApp.kt",
+  "../app/src/main/java/com/gymstatistics/ui/HomeDayContent.kt",
+  "../app/src/main/java/com/gymstatistics/ui/DateNavigationBar.kt",
+  "../app/src/main/java/com/gymstatistics/ui/TrainingPlanScreen.kt",
+  "../app/src/main/java/com/gymstatistics/ui/SettingsSyncScreen.kt",
+  "../app/src/main/java/com/gymstatistics/ui/WorkoutEntryDialogs.kt",
+  "../app/src/main/java/com/gymstatistics/ui/HistoryScreen.kt",
+].map((file) => fs.readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
 const weekNavigationSource = fs.readFileSync(new URL("../app/src/main/java/com/gymstatistics/ui/WeekNavigation.kt", import.meta.url), "utf8");
 const modelsSource = fs.readFileSync(new URL("../app/src/main/java/com/gymstatistics/data/Models.kt", import.meta.url), "utf8");
 const repositorySource = fs.readFileSync(new URL("../app/src/main/java/com/gymstatistics/data/WorkoutRepository.kt", import.meta.url), "utf8");
@@ -139,7 +147,7 @@ test("day-content swipe reads the latest selected date after week or calendar ta
 });
 
 test("date selectors use Monday as the first day of the week", () => {
-  assert.match(gymAppSource, /private val weekdayLabels = listOf\("一", "二", "三", "四", "五", "六", "日"\)/);
+  assert.match(gymAppSource, /(?:private|internal) val weekdayLabels = listOf\("一", "二", "三", "四", "五", "六", "日"\)/);
   assert.match(weekNavigationSource, /date\.dayOfWeek\.value - 1/);
   assert.match(gymAppSource, /first\.dayOfWeek\.value - 1/);
 });

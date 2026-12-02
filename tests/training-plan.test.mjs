@@ -3,7 +3,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const gymAppSource = read("app/src/main/java/com/gymstatistics/ui/GymApp.kt");
+const gymAppFile = read("app/src/main/java/com/gymstatistics/ui/GymApp.kt");
+const homeDayUiFile = read("app/src/main/java/com/gymstatistics/ui/HomeDayContent.kt");
+const trainingPlanUiFile = read("app/src/main/java/com/gymstatistics/ui/TrainingPlanScreen.kt");
+const gymAppSource = [
+  gymAppFile,
+  homeDayUiFile,
+  read("app/src/main/java/com/gymstatistics/ui/DateNavigationBar.kt"),
+  trainingPlanUiFile,
+  read("app/src/main/java/com/gymstatistics/ui/SettingsSyncScreen.kt"),
+  read("app/src/main/java/com/gymstatistics/ui/WorkoutEntryDialogs.kt"),
+  read("app/src/main/java/com/gymstatistics/ui/HistoryScreen.kt"),
+].join("\n");
+const workoutPrefsSource = read("app/src/main/java/com/gymstatistics/data/WorkoutPreferences.kt");
 const viewModelSource = read("app/src/main/java/com/gymstatistics/GymViewModel.kt");
 const serverSource = read("app/src/main/java/com/gymstatistics/server/LanSyncServer.kt");
 const modelsSource = read("app/src/main/java/com/gymstatistics/data/Models.kt");
@@ -36,7 +48,8 @@ test("plan UI supports history actions, planned completion and source labels", (
 test("main screen switches modes without changing the selected date", () => {
   assert.match(gymAppSource, /WorkoutMode/);
   assert.match(gymAppSource, /WorkoutModeSwitch/);
-  assert.match(gymAppSource, /mutableStateOf\(WorkoutMode\.MANUAL\)/);
+  assert.match(workoutPrefsSource, /else -> WorkoutMode\.MANUAL/);
+  assert.match(gymAppSource, /viewModel\.workoutMode/);
 });
 
 test("manual action cards mark plan-generated records", () => {
@@ -75,8 +88,8 @@ test("drag sorting follows the pointer while reordered rows animate", () => {
 });
 
 test("dragged plan and manual actions use opaque rounded card backgrounds", () => {
-  const planRow = gymAppSource.split("private fun PlanDayExerciseRow(")[1].split("private class PlannedExerciseDraft")[0];
-  const manualCard = gymAppSource.split("private fun ActionItemCard(")[1].split("private fun exerciseLine(")[0];
+  const planRow = trainingPlanUiFile.split("private fun PlanDayExerciseRow(")[1].split("private class PlannedExerciseDraft")[0];
+  const manualCard = homeDayUiFile.split("private fun ActionItemCard(")[1];
   assert.match(planRow, /val dragBackground = if \(isDragging\) MaterialTheme\.colorScheme\.surfaceContainerHigh\.copy\(alpha = 1f\) else Color\.Transparent/);
   assert.match(planRow, /shape = RoundedCornerShape\(16\.dp\)/);
   assert.match(planRow, /\.background\(dragBackground\)/);
@@ -84,7 +97,7 @@ test("dragged plan and manual actions use opaque rounded card backgrounds", () =
 });
 
 test("plan action row keeps drag, edit and delete but no move arrows", () => {
-  const planRow = gymAppSource.split("private fun PlanDayExerciseRow(")[1].split("private class PlannedExerciseDraft")[0];
+  const planRow = trainingPlanUiFile.split("private fun PlanDayExerciseRow(")[1].split("private class PlannedExerciseDraft")[0];
   assert.match(planRow, /DragHandle\(/);
   assert.match(planRow, /Text\("编辑计划动作"\)/);
   assert.match(planRow, /Text\("删除计划动作"\)/);
@@ -146,7 +159,7 @@ test("LAN sync includes plan data and keeps date imports session-scoped", () => 
 });
 
 test("release metadata and README are bumped for the current release", () => {
-  assert.match(buildSource, /versionCode = 84/);
-  assert.match(buildSource, /versionName = "1\.5\.10"/);
-  assert.match(readmeSource, /GymStatistics 1\.5\.10\.apk/);
+  assert.match(buildSource, /versionCode = 85/);
+  assert.match(buildSource, /versionName = "1\.5\.11"/);
+  assert.match(readmeSource, /GymStatistics 1\.5\.11\.apk/);
 });

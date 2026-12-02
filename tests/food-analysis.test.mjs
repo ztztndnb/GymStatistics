@@ -16,8 +16,15 @@ const repositorySource = source("app/src/main/java/com/gymstatistics/data/FoodAn
 const imageStoreSource = source("app/src/main/java/com/gymstatistics/data/FoodAnalysisImageStore.kt");
 const settingsSource = source("app/src/main/java/com/gymstatistics/data/AiSettingsRepository.kt");
 const viewModelSource = source("app/src/main/java/com/gymstatistics/GymViewModel.kt");
-const uiSource = source("app/src/main/java/com/gymstatistics/ui/GymApp.kt");
-const foodUiSource = source("app/src/main/java/com/gymstatistics/ui/FoodAnalysisScreen.kt");
+const uiSource = [
+  source("app/src/main/java/com/gymstatistics/ui/GymApp.kt"),
+  source("app/src/main/java/com/gymstatistics/ui/SettingsSyncScreen.kt"),
+].join("\n");
+const foodUiSource = [
+  source("app/src/main/java/com/gymstatistics/ui/FoodAnalysisScreen.kt"),
+  source("app/src/main/java/com/gymstatistics/ui/FoodPhotoConfirmation.kt"),
+  source("app/src/main/java/com/gymstatistics/ui/FoodAnalysisReportComponents.kt"),
+].join("\n");
 const cameraSource = source("app/src/main/java/com/gymstatistics/ui/FoodCameraView.kt");
 const manifestSource = source("app/src/main/AndroidManifest.xml");
 const readmeSource = source("README.md");
@@ -178,11 +185,11 @@ test("food result uses a photo-backed report with editable nutrients and separat
 
 test("food analysis keeps editing and saving at the ingredient and report levels", () => {
   const reportSource = foodUiSource.slice(
-    foodUiSource.indexOf("private fun FoodAnalysisReport"),
+    foodUiSource.indexOf("internal fun FoodAnalysisReport"),
     foodUiSource.indexOf("private fun ReportMacro"),
   );
   const editorSource = foodUiSource.slice(
-    foodUiSource.indexOf("private fun FoodAnalysisEditor"),
+    foodUiSource.indexOf("internal fun FoodAnalysisEditor"),
     foodUiSource.indexOf("private fun FoodItemEditor"),
   );
   assert.doesNotMatch(reportSource, /\bonEdit\b|编辑分析结果/);
@@ -197,7 +204,7 @@ test("food analysis keeps editing and saving at the ingredient and report levels
 
 test("food item editor keeps the report summary layout separate from its editor layout", () => {
   const editorSource = foodUiSource.slice(
-    foodUiSource.indexOf("private fun FoodAnalysisEditor"),
+    foodUiSource.indexOf("internal fun FoodAnalysisEditor"),
     foodUiSource.indexOf("private fun NutrientField"),
   );
   const itemEditorSource = foodUiSource.slice(
@@ -303,7 +310,7 @@ test("saving a report opened from food history returns to the history panel", ()
 
 test("food report keeps the image back arrow above the scrollable content", () => {
   const reportSource = foodUiSource.slice(
-    foodUiSource.indexOf("private fun FoodAnalysisReport"),
+    foodUiSource.indexOf("internal fun FoodAnalysisReport"),
     foodUiSource.indexOf("private fun ReportMacro"),
   );
   assert.match(reportSource, /if \(bitmap != null && !compactHeader\) \{[\s\S]*onClick = onBack/s);
@@ -323,7 +330,7 @@ test("camera uses a FileProvider and no barcode scanner dependency is introduced
 });
 
 test("settings shows API key save and error messages", () => {
-  const settingsPage = uiSource.split("private fun SettingsPage(")[1].split("private fun SyncPage(")[0];
+  const settingsPage = uiSource.split("internal fun SettingsPage(")[1].split("internal fun SyncPage(")[0];
   assert.match(settingsPage, /snackbarHost = \{ SnackbarHost\(snackbarHostState\) \}/);
 });
 
@@ -336,11 +343,11 @@ test("AI food analysis supports custom HTTPS endpoint/model, detailed errors, an
   assert.match(foodUiSource, /applyExifOrientation/);
 });
 
-test("release metadata is 1.5.10 with the requested APK name", () => {
+test("release metadata is 1.5.11 with the requested APK name", () => {
   const buildSource = source("app/build.gradle.kts");
-  assert.match(buildSource, /versionCode = 84/);
-  assert.match(buildSource, /versionName = "1\.5\.10"/);
+  assert.match(buildSource, /versionCode = 85/);
+  assert.match(buildSource, /versionName = "1\.5\.11"/);
   assert.match(buildSource, /register\("copyReleaseApkWithVersion"\)/);
   assert.match(buildSource, /source\.copyTo\(target, overwrite = true\)/);
-  assert.match(readmeSource, /GymStatistics 1\.5\.10\.apk/);
+  assert.match(readmeSource, /GymStatistics 1\.5\.11\.apk/);
 });

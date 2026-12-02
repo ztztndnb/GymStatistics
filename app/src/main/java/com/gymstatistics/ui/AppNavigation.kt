@@ -1,5 +1,8 @@
 package com.gymstatistics.ui
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+
 internal enum class Screen { MAIN, PLAN, STATS, HISTORY, SETTINGS, SYNC, FOOD, NUTRITION, BODY, BODY_EDITOR }
 
 internal enum class MainTab(val label: String, val screen: Screen) {
@@ -39,3 +42,18 @@ internal data class AppNavigationState(
         else -> AppNavigationState()
     }
 }
+
+internal fun encodeNavigationState(state: AppNavigationState): List<String?> =
+    listOf(state.screen.name, state.historyAction)
+
+internal fun decodeNavigationState(saved: List<Any?>): AppNavigationState {
+    val screenName = saved.getOrNull(0) as? String
+    val screen = Screen.entries.firstOrNull { it.name == screenName } ?: Screen.MAIN
+    val action = saved.getOrNull(1) as? String
+    return AppNavigationState(screen = screen, historyAction = action)
+}
+
+internal val AppNavigationStateSaver: Saver<AppNavigationState, Any> = listSaver(
+    save = { encodeNavigationState(it) },
+    restore = { decodeNavigationState(it) },
+)

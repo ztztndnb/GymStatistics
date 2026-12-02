@@ -28,7 +28,7 @@ internal fun BodyMeasurementsScreen(
     onEdit: (LocalDate) -> Unit,
     onBack: () -> Unit,
 ) {
-    val body = model.uiState.data.bodyData ?: BodyData()
+    val body = model.workoutData.bodyData ?: BodyData()
     var showMetrics by remember { mutableStateOf(false) }
     BackHandler(onBack = onBack)
     Scaffold(

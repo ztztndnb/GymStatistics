@@ -10,45 +10,63 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gymstatistics.ai.DeepSeekFoodAnalyzer
 import com.gymstatistics.ai.formatNetworkErrorMessage
+import com.gymstatistics.data.AiSettingsRepository
+import com.gymstatistics.data.BodyData
+import com.gymstatistics.data.BodyMetric
 import com.gymstatistics.data.DEFAULT_AI_ENDPOINT
 import com.gymstatistics.data.DEFAULT_AI_MODEL
 import com.gymstatistics.data.ExerciseRecord
-import com.gymstatistics.data.AiSettingsRepository
-import com.gymstatistics.data.FoodAnalysisRecord
 import com.gymstatistics.data.FoodAnalysisImageStore
+import com.gymstatistics.data.FoodAnalysisRecord
 import com.gymstatistics.data.FoodAnalysisRepository
 import com.gymstatistics.data.ImportMode
 import com.gymstatistics.data.ImportResult
 import com.gymstatistics.data.MuscleSelection
-import com.gymstatistics.data.SessionRecord
 import com.gymstatistics.data.PlannedExercise
+import com.gymstatistics.data.SessionRecord
 import com.gymstatistics.data.TrainingPlan
 import com.gymstatistics.data.TrainingPlanDay
 import com.gymstatistics.data.WorkoutData
+import com.gymstatistics.data.WorkoutMode
+import com.gymstatistics.data.WorkoutPreferencesRepository
 import com.gymstatistics.data.WorkoutRepository
-import com.gymstatistics.data.BodyData
-import com.gymstatistics.data.BodyMetric
-import com.gymstatistics.data.saveBodyDay
-import com.gymstatistics.data.importBodyData
-import com.gymstatistics.data.rebaseWorkoutChanges
-import com.gymstatistics.data.normalizeWorkoutIds
 import com.gymstatistics.data.completedPlanExerciseIds
 import com.gymstatistics.data.exerciseRecordForPlan
+import com.gymstatistics.data.importBodyData
+import com.gymstatistics.data.normalizeWorkoutIds
 import com.gymstatistics.data.planDayIndex
+import com.gymstatistics.data.rebaseWorkoutChanges
 import com.gymstatistics.data.reorderManualExercises
+import com.gymstatistics.data.saveBodyDay
 import com.gymstatistics.server.LanSyncServer
 import com.gymstatistics.server.generateSyncToken
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.net.NetworkInterface
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+
+data class SyncUiState(
+    val syncEnabled: Boolean = false,
+    val syncUrl: String? = null,
+    val syncToken: String? = null,
+)
+
+data class FoodAnalysisUiState(
+    val foodAnalyses: List<FoodAnalysisRecord> = emptyList(),
+    val deepSeekKeyConfigured: Boolean = false,
+    val aiEndpoint: String = DEFAULT_AI_ENDPOINT,
+    val aiModel: String = DEFAULT_AI_MODEL,
+    val foodAnalysisLoading: Boolean = false,
+    val foodAnalysisResult: FoodAnalysisRecord? = null,
+    val foodAnalysisError: String? = null,
+)
 
 data class UiState(
     val data: WorkoutData = WorkoutData(),
@@ -76,6 +94,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     private val foodRepo = FoodAnalysisRepository(app)
     private val imageStore = FoodAnalysisImageStore(app)
     private val aiSettings = AiSettingsRepository(app)
+    private val workoutPrefs = WorkoutPreferencesRepository(app)
     private val foodAnalyzer = DeepSeekFoodAnalyzer(app)
     private var server: LanSyncServer? = null
     private var saveTail: Job? = null
@@ -91,8 +110,36 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     private val initialLoad: Job
 
-    var uiState by mutableStateOf(UiState())
+    var workoutData by mutableStateOf(WorkoutData())
         private set
+    var loaded by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    private val workoutModeState = mutableStateOf(workoutPrefs.getWorkoutMode())
+    val workoutMode: WorkoutMode
+        get() = workoutModeState.value
+    var syncState by mutableStateOf(SyncUiState())
+        private set
+    var foodState by mutableStateOf(FoodAnalysisUiState())
+        private set
+
+    val uiState: UiState
+        get() = UiState(
+            data = workoutData,
+            loaded = loaded,
+            syncEnabled = syncState.syncEnabled,
+            syncUrl = syncState.syncUrl,
+            syncToken = syncState.syncToken,
+            message = message,
+            foodAnalyses = foodState.foodAnalyses,
+            deepSeekKeyConfigured = foodState.deepSeekKeyConfigured,
+            aiEndpoint = foodState.aiEndpoint,
+            aiModel = foodState.aiModel,
+            foodAnalysisLoading = foodState.foodAnalysisLoading,
+            foodAnalysisResult = foodState.foodAnalysisResult,
+            foodAnalysisError = foodState.foodAnalysisError,
+        )
 
     init {
         initialLoad = viewModelScope.launch {
@@ -106,10 +153,10 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             val corruptNotice = report.corruptBackupName?.let {
                 "本地训练数据文件已损坏，已备份为 $it，可通过备份重新导入"
             }
-            uiState = uiState.copy(
-                data = data,
-                loaded = true,
-                message = corruptNotice ?: uiState.message,
+            workoutData = data
+            loaded = true
+            if (corruptNotice != null) message = corruptNotice
+            foodState = foodState.copy(
                 foodAnalyses = foodRepo.load().sortedByDescending { it.createdAt },
                 deepSeekKeyConfigured = aiSettings.getApiKey() != null,
                 aiEndpoint = aiSettings.getEndpoint(),
@@ -128,18 +175,23 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         this.autoSync = autoSync
     }
 
+    fun setWorkoutMode(mode: WorkoutMode) {
+        workoutModeState.value = mode
+        workoutPrefs.setWorkoutMode(mode)
+    }
+
     /** Add a session by date, merging exercises into an existing same-date session. */
     fun addSession(date: String, note: String, exercises: List<ExerciseRecord>) {
         if (date.isBlank() || exercises.isEmpty()) {
-            uiState = uiState.copy(message = "请填写日期并至少添加一个动作")
+            message = "请填写日期并至少添加一个动作"
             return
         }
         val clean = exercises.filter { it.name.isNotBlank() }
         if (clean.isEmpty()) {
-            uiState = uiState.copy(message = "请填写动作名称")
+            message = "请填写动作名称"
             return
         }
-        val current = uiState.data
+        val current = workoutData
         val existing = current.sessions.find { it.date == date }
         val newSessions = if (existing != null) {
             val merged = existing.copy(
@@ -156,7 +208,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         persist(current.copy(sessions = newSessions))
-        uiState = uiState.copy(message = "已保存 ${clean.size} 个动作")
+        message = "已保存 ${clean.size} 个动作"
     }
 
     fun deleteSession(sessionId: String) {
@@ -167,7 +219,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     fun addExercise(date: String, note: String, exercise: ExerciseRecord, completed: (Exception?) -> Unit = {}) {
         if (date.isBlank() || exercise.name.isBlank()) {
             val error = IllegalArgumentException("请填写动作名称")
-            uiState = uiState.copy(message = error.message)
+            message = error.message
             completed(error)
             return
         }
@@ -175,7 +227,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             id = if (exercise.id.isEmpty()) UUID.randomUUID().toString() else exercise.id,
             note = note.trim(),
         )
-        val current = uiState.data
+        val current = workoutData
         val existing = current.sessions.find { it.date == date }
         val newSessions = if (existing != null) {
             val merged = existing.copy(
@@ -190,13 +242,13 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         persist(current.copy(sessions = newSessions)) { error ->
-            if (error == null) uiState = uiState.copy(message = "已保存 ${exercise.name}")
+            if (error == null) message = "已保存 ${exercise.name}"
             completed(error)
         }
     }
 
     fun reorderExercises(date: String, exerciseId: String, direction: Int) {
-        val current = uiState.data
+        val current = workoutData
         val session = current.sessions.firstOrNull { it.date == date } ?: return
         val reordered = reorderManualExercises(session.exercises, exerciseId, direction)
         if (reordered == session.exercises) return
@@ -208,16 +260,16 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         val normalizedDays = (1..7).map { weekday ->
             plan.days.firstOrNull { it.weekday == weekday } ?: TrainingPlanDay(weekday)
         }
-        persist(uiState.data.copy(trainingPlan = plan.copy(days = normalizedDays)))
-        uiState = uiState.copy(message = "训练计划已保存")
+        persist(workoutData.copy(trainingPlan = plan.copy(days = normalizedDays)))
+        message = "训练计划已保存"
     }
 
     fun addPlannedExercise(weekday: Int, exercise: PlannedExercise) {
         if (weekday !in 1..7 || exercise.name.isBlank()) {
-            uiState = uiState.copy(message = "请填写计划动作名称")
+            message = "请填写计划动作名称"
             return
         }
-        val plan = uiState.data.trainingPlan ?: TrainingPlan()
+        val plan = workoutData.trainingPlan ?: TrainingPlan()
         val day = plan.days.firstOrNull { it.weekday == weekday } ?: TrainingPlanDay(weekday)
         val idAlreadyUsed = plan.days.any { candidate -> candidate.exercises.any { it.id == exercise.id } }
         val withId = exercise.copy(
@@ -229,12 +281,12 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updatePlannedExercise(weekday: Int, exercise: PlannedExercise) {
         if (weekday !in 1..7 || exercise.name.isBlank()) {
-            uiState = uiState.copy(message = "请填写计划动作名称")
+            message = "请填写计划动作名称"
             return
         }
-        val plan = uiState.data.trainingPlan ?: TrainingPlan()
+        val plan = workoutData.trainingPlan ?: TrainingPlan()
         if (plan.days.any { day -> day.weekday != weekday && day.exercises.any { it.id == exercise.id } }) {
-            uiState = uiState.copy(message = "计划动作 ID 重复，无法保存")
+            message = "计划动作 ID 重复，无法保存"
             return
         }
         saveTrainingPlan(plan.copy(days = plan.days.map { day ->
@@ -245,14 +297,14 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePlannedExercise(weekday: Int, plannedExerciseId: String) {
-        val plan = uiState.data.trainingPlan ?: return
+        val plan = workoutData.trainingPlan ?: return
         saveTrainingPlan(plan.copy(days = plan.days.map { day ->
             if (day.weekday == weekday) day.copy(exercises = day.exercises.filterNot { it.id == plannedExerciseId }) else day
         }))
     }
 
     fun reorderPlannedExercises(weekday: Int, plannedExerciseId: String, direction: Int) {
-        val plan = uiState.data.trainingPlan ?: return
+        val plan = workoutData.trainingPlan ?: return
         val updatedDays = plan.days.map { day ->
             if (day.weekday != weekday) return@map day
             val index = day.exercises.indexOfFirst { it.id == plannedExerciseId }
@@ -268,39 +320,39 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     fun copyTrainingPlanDay(sourceWeekday: Int, targetWeekday: Int) {
         if (sourceWeekday !in 1..7 || targetWeekday !in 1..7 || sourceWeekday == targetWeekday) return
-        val plan = uiState.data.trainingPlan ?: return
+        val plan = workoutData.trainingPlan ?: return
         val source = plan.days.firstOrNull { it.weekday == sourceWeekday } ?: return
         val copied = com.gymstatistics.data.copyPlanDay(source, targetWeekday)
         saveTrainingPlan(plan.copy(days = plan.days.map { if (it.weekday == targetWeekday) copied else it }))
     }
 
     fun setPlanRestDay(weekday: Int, restDay: Boolean) {
-        val plan = uiState.data.trainingPlan ?: TrainingPlan()
+        val plan = workoutData.trainingPlan ?: TrainingPlan()
         saveTrainingPlan(plan.copy(days = plan.days.map { if (it.weekday == weekday) it.copy(restDay = restDay) else it }))
     }
 
     fun completePlannedExercise(date: String, plannedExerciseId: String) {
         val parsedDate = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return
-        val plan = uiState.data.trainingPlan ?: return
+        val plan = workoutData.trainingPlan ?: return
         val day = plan.days.firstOrNull { it.weekday == planDayIndex(parsedDate) } ?: return
         val planned = day.exercises.firstOrNull { it.id == plannedExerciseId } ?: return
-        val existing = uiState.data.sessions.firstOrNull { it.date == date }
+        val existing = workoutData.sessions.firstOrNull { it.date == date }
         if (plannedExerciseId in completedPlanExerciseIds(existing)) {
-            uiState = uiState.copy(message = "该计划动作已记录")
+            message = "该计划动作已记录"
             return
         }
         val record = exerciseRecordForPlan(planned, UUID.randomUUID().toString())
         val sessions = if (existing == null) {
-            uiState.data.sessions + SessionRecord(UUID.randomUUID().toString(), date, exercises = listOf(record))
+            workoutData.sessions + SessionRecord(UUID.randomUUID().toString(), date, exercises = listOf(record))
         } else {
-            uiState.data.sessions.map { if (it.id == existing.id) it.copy(exercises = it.exercises + record) else it }
+            workoutData.sessions.map { if (it.id == existing.id) it.copy(exercises = it.exercises + record) else it }
         }
-        persist(uiState.data.copy(sessions = sessions))
-        uiState = uiState.copy(message = "已记录计划动作 ${planned.name}")
+        persist(workoutData.copy(sessions = sessions))
+        message = "已记录计划动作 ${planned.name}"
     }
 
     fun cancelPlannedExercise(date: String, plannedExerciseId: String) {
-        val current = uiState.data
+        val current = workoutData
         val session = current.sessions.firstOrNull { it.date == date } ?: return
         val remaining = session.exercises.filterNot { it.plannedExerciseId == plannedExerciseId }
         if (remaining.size == session.exercises.size) return
@@ -310,14 +362,14 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             current.sessions.map { if (it.id == session.id) session.copy(exercises = remaining) else it }
         }
         persist(current.copy(sessions = sessions))
-        uiState = uiState.copy(message = "已取消计划动作")
+        message = "已取消计划动作"
     }
 
     fun associateExerciseWithPlan(date: String, exerciseId: String, plannedExerciseId: String) {
-        val current = uiState.data
+        val current = workoutData
         val session = current.sessions.firstOrNull { it.date == date } ?: return
         if (plannedExerciseId in completedPlanExerciseIds(session)) {
-            uiState = uiState.copy(message = "该计划动作已关联其他记录")
+            message = "该计划动作已关联其他记录"
             return
         }
         val exercise = session.exercises.firstOrNull { it.id == exerciseId } ?: return
@@ -325,12 +377,12 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             if (it.id == exercise.id) it.copy(plannedExerciseId = plannedExerciseId) else it
         })
         persist(current.copy(sessions = current.sessions.map { if (it.id == session.id) changed else it }))
-        uiState = uiState.copy(message = "已关联计划动作")
+        message = "已关联计划动作"
     }
 
     /** Update a single action; its muscle selection applies to every same-name action. */
     fun updateExercise(date: String, exerciseId: String, updated: ExerciseRecord, note: String) {
-        val current = uiState.data
+        val current = workoutData
         val session = current.sessions.find { it.date == date } ?: return
         val newExercises = session.exercises.map {
             if (it.id == exerciseId) {
@@ -346,26 +398,26 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             })
         }
         persist(current.copy(sessions = newSessions))
-        uiState = uiState.copy(message = "已更新 ${updated.name}")
+        message = "已更新 ${updated.name}"
     }
 
     /** Update muscle groups for every occurrence of an action with the same name. */
     fun updateMusclesForAction(name: String, muscles: List<MuscleSelection>) {
         if (name.isBlank()) return
         val clean = muscles.distinctBy { it.id }
-        val current = uiState.data
+        val current = workoutData
         val newSessions = current.sessions.map { day ->
             day.copy(exercises = day.exercises.map { exercise ->
                 if (exercise.name == name) exercise.copy(muscles = clean) else exercise
             })
         }
         persist(current.copy(sessions = newSessions))
-        uiState = uiState.copy(message = "已更新 $name 的锻炼肌群")
+        message = "已更新 $name 的锻炼肌群"
     }
 
     /** Delete a single action (by id) from the day's session; drop the session if empty. */
     fun deleteExercise(date: String, exerciseId: String) {
-        val current = uiState.data
+        val current = workoutData
         val session = current.sessions.find { it.date == date } ?: return
         val newExercises = session.exercises.filter { it.id != exerciseId }
         val newSessions = if (newExercises.isEmpty()) {
@@ -377,17 +429,17 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() {
-        uiState = uiState.copy(message = null)
+        message = null
     }
 
     fun setDeepSeekApiKey(key: String) {
-        saveAiSettings(key, uiState.aiEndpoint, uiState.aiModel)
+        saveAiSettings(key, foodState.aiEndpoint, foodState.aiModel)
     }
 
     fun saveAiSettings(key: String, endpoint: String, model: String) {
         val alreadyConfigured = aiSettings.getApiKey() != null
         if (!alreadyConfigured && key.isBlank()) {
-            uiState = uiState.copy(message = "API Key 不能为空")
+            message = "API Key 不能为空"
             return
         }
         runCatching {
@@ -397,50 +449,51 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             savedEndpoint to savedModel
         }
             .onSuccess { (savedEndpoint, savedModel) ->
-                uiState = uiState.copy(
+                foodState = foodState.copy(
                     deepSeekKeyConfigured = aiSettings.getApiKey() != null,
                     aiEndpoint = savedEndpoint,
                     aiModel = savedModel,
-                    message = "AI 配置已保存",
                 )
+                message = "AI 配置已保存"
             }
             .onFailure { error ->
-                uiState = uiState.copy(message = error.message ?: "AI 配置保存失败")
+                message = error.message ?: "AI 配置保存失败"
             }
     }
 
     fun clearDeepSeekApiKey() {
         aiSettings.clearApiKey()
-        uiState = uiState.copy(deepSeekKeyConfigured = false, message = "API Key 已删除")
+        foodState = foodState.copy(deepSeekKeyConfigured = false)
+        message = "API Key 已删除"
     }
 
     fun analyzeFoodImage(uri: Uri) {
         val key = aiSettings.getApiKey()
         if (key.isNullOrBlank()) {
-            uiState = uiState.copy(message = "请先配置 DeepSeek API Key")
+            message = "请先配置 DeepSeek API Key"
             return
         }
         val endpoint = aiSettings.getEndpoint()
         val model = aiSettings.getModel()
-        uiState = uiState.copy(foodAnalysisLoading = true, foodAnalysisError = null, foodAnalysisResult = null)
+        foodState = foodState.copy(foodAnalysisLoading = true, foodAnalysisError = null, foodAnalysisResult = null)
         viewModelScope.launch {
             runCatching { foodAnalyzer.analyze(uri, key, endpoint = endpoint, model = model) }
                 .onSuccess { result ->
-                    uiState = uiState.copy(foodAnalysisLoading = false, foodAnalysisResult = result)
+                    foodState = foodState.copy(foodAnalysisLoading = false, foodAnalysisResult = result)
                 }
                 .onFailure { error ->
                     val detail = formatNetworkErrorMessage(error)
-                    uiState = uiState.copy(
+                    foodState = foodState.copy(
                         foodAnalysisLoading = false,
                         foodAnalysisError = detail,
-                        message = detail,
                     )
+                    message = detail
                 }
         }
     }
 
     fun clearFoodAnalysisResult() {
-        uiState = uiState.copy(foodAnalysisResult = null, foodAnalysisError = null)
+        foodState = foodState.copy(foodAnalysisResult = null, foodAnalysisError = null)
     }
 
     fun saveFoodAnalysis(
@@ -467,16 +520,18 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun persistFoodAnalysis(record: FoodAnalysisRecord) {
-        val records = (uiState.foodAnalyses.filterNot { it.id == record.id } + record)
+        val records = (foodState.foodAnalyses.filterNot { it.id == record.id } + record)
             .sortedByDescending { it.createdAt }
-        uiState = uiState.copy(foodAnalyses = records, foodAnalysisResult = null, message = "已保存食物分析")
+        foodState = foodState.copy(foodAnalyses = records, foodAnalysisResult = null)
+        message = "已保存食物分析"
         foodRepo.saveAll(records)
     }
 
     fun deleteFoodAnalysis(id: String) {
-        val removed = uiState.foodAnalyses.firstOrNull { it.id == id }
-        val records = uiState.foodAnalyses.filterNot { it.id == id }
-        uiState = uiState.copy(foodAnalyses = records, message = "已删除食物分析")
+        val removed = foodState.foodAnalyses.firstOrNull { it.id == id }
+        val records = foodState.foodAnalyses.filterNot { it.id == id }
+        foodState = foodState.copy(foodAnalyses = records)
+        message = "已删除食物分析"
         viewModelScope.launch {
             imageStore.delete(removed?.imageFileName.orEmpty())
             foodRepo.saveAll(records)
@@ -485,7 +540,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Turn the fatigue warning for this action on/off (persisted). */
     fun setFatigueSuppressed(name: String, suppressed: Boolean) {
-        val current = uiState.data
+        val current = workoutData
         val newSet = if (suppressed) current.suppressedFatigue + name else current.suppressedFatigue - name
         persist(current.copy(suppressedFatigue = newSet))
     }
@@ -500,7 +555,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         changeBodyData(onSaved) { it.copy(records = it.records.filterNot { record -> record.date == date }) }
 
     private fun changeBodyData(onSaved: (Boolean) -> Unit, transform: (BodyData) -> BodyData) {
-        if (!uiState.loaded) { onSaved(false); return }
+        if (!loaded) { onSaved(false); return }
         enqueueWrite(
             change = { current -> current.copy(bodyData = transform(current.bodyData ?: BodyData())) },
             optimistic = false,
@@ -572,7 +627,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                     merged.first
                 }, optimistic = false, completed = { error ->
                     if (error == null) {
-                        uiState = uiState.copy(message = "已导入:新增 ${counts.added} 条,重复 ${counts.duplicates} 条(跳过 ${counts.skipped}/合并或覆盖 ${counts.overwritten})")
+                        message = "已导入:新增 ${counts.added} 条,重复 ${counts.duplicates} 条(跳过 ${counts.skipped}/合并或覆盖 ${counts.overwritten})"
                         continuation.resume(counts)
                     } else continuation.resumeWithException(error)
                 })
@@ -582,9 +637,9 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     /** Number of incoming dates that already exist on the phone (drives the duplicate prompt). */
     fun importPreview(incoming: List<SessionRecord>, mode: ImportMode, bodyData: BodyData? = null): Int {
         val incomingDates = incoming.filter { sessionMatchesMode(it, mode) }.map { it.date }.toSet()
-        val existing = uiState.data.sessions.map { it.date }.toSet()
+        val existing = workoutData.sessions.map { it.date }.toSet()
         val bodyDates = bodyData?.records.orEmpty().filter { mode is ImportMode.ALL || it.date == (mode as ImportMode.DATE).date }.map { it.date }.toSet()
-        val existingBody = uiState.data.bodyData?.records.orEmpty().map { it.date }.toSet()
+        val existingBody = workoutData.bodyData?.records.orEmpty().map { it.date }.toSet()
         return incomingDates.count { it in existing } + bodyDates.count { it in existingBody }
     }
 
@@ -605,7 +660,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                             val s = LanSyncServer(
                                 context = getApplication(),
                                 port = SYNC_PORT,
-                                dataProvider = { uiState.data },
+                                dataProvider = { workoutData },
                                 importHandler = { incoming, mode, overwrite, trainingPlan, body ->
                                     runBlocking { importBackup(incoming, mode, overwrite, trainingPlan, body) }
                                 },
@@ -616,19 +671,19 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         server = started
                         val ip = withContext(Dispatchers.IO) { lanIp(getApplication()) }
-                        uiState = uiState.copy(
+                        syncState = SyncUiState(
                             syncEnabled = true,
                             syncToken = started.authToken,
                             syncUrl = "http://$ip:$SYNC_PORT/?token=${started.authToken}",
                         )
                     } catch (e: Exception) {
-                        uiState = uiState.copy(message = "同步开启失败: ${e.message}")
+                        message = "同步开启失败: ${e.message}"
                     }
                 }
             } else {
                 viewModelScope.launch {
                     val ip = withContext(Dispatchers.IO) { lanIp(getApplication()) }
-                    uiState = uiState.copy(
+                    syncState = SyncUiState(
                         syncEnabled = true,
                         syncToken = existing.authToken,
                         syncUrl = "http://$ip:$SYNC_PORT/?token=${existing.authToken}",
@@ -638,7 +693,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             val running = server
             server = null
-            uiState = uiState.copy(syncEnabled = false, syncToken = null, syncUrl = null)
+            syncState = SyncUiState()
             if (running != null) {
                 viewModelScope.launch(Dispatchers.IO) {
                     try { running.stop() } catch (_: Exception) {}
@@ -648,7 +703,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun persist(newData: WorkoutData, completed: (Exception?) -> Unit = {}) {
-        val before = uiState.data
+        val before = workoutData
         val after = normalizeWorkoutIds(newData)
         enqueueWrite({ current -> rebaseWorkoutChanges(before, after, current) }, optimistic = true, completed = completed)
     }
@@ -656,7 +711,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     /** Body changes and imports are published only after the write succeeds. */
     private fun enqueueWrite(change: (WorkoutData) -> WorkoutData, optimistic: Boolean, completed: (Exception?) -> Unit = {}) {
         pendingWrites.add(PendingWrite(change, optimistic, completed))
-        if (uiState.loaded) publishPendingWrites()
+        if (loaded) publishPendingWrites()
         if (saveTail?.isActive == true) return
         saveTail = viewModelScope.launch {
             initialLoad.join()
@@ -671,14 +726,14 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                 catch (e: Exception) { e }
                 pendingWrites.removeAt(0)
                 publishPendingWrites()
-                if (error != null) uiState = uiState.copy(message = "保存失败：${error.message ?: "请重试"}")
+                if (error != null) message = "保存失败：${error.message ?: "请重试"}"
                 request.completed(error)
             }
         }
     }
 
     private fun publishPendingWrites() {
-        uiState = uiState.copy(data = pendingWrites.filter { it.optimistic }.fold(savedData) { current, request -> request.change(current) })
+        workoutData = pendingWrites.filter { it.optimistic }.fold(savedData) { current, request -> request.change(current) }
     }
 
     private fun demoData(): WorkoutData {

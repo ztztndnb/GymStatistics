@@ -42,7 +42,7 @@ internal fun BodyMeasurementEditorScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val body = model.uiState.data.bodyData ?: BodyData()
+    val body = model.workoutData.bodyData ?: BodyData()
     var dateText by rememberSaveable { mutableStateOf(initialDate.toString()) }
     val date = LocalDate.parse(dateText)
     val existing = body.records.find { it.date == dateText }
@@ -74,7 +74,7 @@ internal fun BodyMeasurementEditorScreen(
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp)) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp)) }
                 Button(
-                enabled = !busy && model.uiState.loaded,
+                enabled = !busy && model.loaded,
                 onClick = {
                     focusManager.clearFocus()
                     keyboard?.hide()
@@ -179,7 +179,7 @@ internal fun BodyMeasurementEditorScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BodyMetricManager(model: GymViewModel, onBack: () -> Unit) {
-    val data = model.uiState.data.bodyData ?: BodyData()
+    val data = model.workoutData.bodyData ?: BodyData()
     var editing by remember { mutableStateOf<BodyMetric?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -198,7 +198,7 @@ internal fun BodyMetricManager(model: GymViewModel, onBack: () -> Unit) {
                         Switch(checked = metric.enabled, enabled = !busy, onCheckedChange = { enabled ->
                             busy = true
                             model.saveBodyMetric(metric.copy(enabled = enabled)) { success ->
-                                busy = false; error = if (success) null else model.uiState.message ?: "保存失败，请重试"
+                                busy = false; error = if (success) null else model.message ?: "保存失败，请重试"
                             }
                         }, modifier = Modifier.semantics { contentDescription = (if (metric.enabled) "停用" else "启用") + metric.name })
                     }
@@ -229,7 +229,7 @@ internal fun BodyMetricManager(model: GymViewModel, onBack: () -> Unit) {
                 busy = true
                 model.saveBodyMetric(metric.copy(name = name, unit = unit)) { success ->
                     busy = false
-                    if (success) editing = null else dialogError = model.uiState.message ?: "保存失败，请重试"
+                    if (success) editing = null else dialogError = model.message ?: "保存失败，请重试"
                 }
             }) { Text("保存指标") } }, dismissButton = { TextButton(enabled = !busy, onClick = { editing = null }) { Text("取消") } })
         }
