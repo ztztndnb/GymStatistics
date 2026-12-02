@@ -52,6 +52,7 @@ import com.gymstatistics.GymViewModel
 import com.gymstatistics.data.BackupBundle
 import com.gymstatistics.data.ImportMode
 import com.gymstatistics.data.WorkoutMode
+import com.gymstatistics.data.findAiProviderPreset
 import com.gymstatistics.data.parseBackupJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -159,10 +160,11 @@ internal fun SettingsPage(
                 colors = gymCardColors(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    val providerLabel = findAiProviderPreset(foodState.aiEndpoint)?.label ?: "自定义"
                     Text("AI 接口与模型", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (keyConfigured) "已配置 · 模型：${foodState.aiModel}" else "尚未配置 API Key · 默认模型：${foodState.aiModel}",
+                        if (keyConfigured) "已配置 · $providerLabel · 模型：${foodState.aiModel}" else "尚未配置 API Key · $providerLabel · 默认模型：${foodState.aiModel}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                     )
@@ -235,6 +237,7 @@ internal fun SettingsPage(
             onSave = viewModel::saveAiSettings,
             onDelete = viewModel::clearDeepSeekApiKey,
             onDismiss = { showKeyDialog = false },
+            onFetchModels = viewModel::fetchAiModels,
         )
     }
 }

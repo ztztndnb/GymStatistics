@@ -25,6 +25,7 @@ const foodUiSource = [
   source("app/src/main/java/com/gymstatistics/ui/FoodPhotoConfirmation.kt"),
   source("app/src/main/java/com/gymstatistics/ui/FoodAnalysisReportComponents.kt"),
 ].join("\n");
+const dialogSource = source("app/src/main/java/com/gymstatistics/ui/DeepSeekApiKeyDialog.kt");
 const cameraSource = source("app/src/main/java/com/gymstatistics/ui/FoodCameraView.kt");
 const manifestSource = source("app/src/main/AndroidManifest.xml");
 const readmeSource = source("README.md");
@@ -343,11 +344,26 @@ test("AI food analysis supports custom HTTPS endpoint/model, detailed errors, an
   assert.match(foodUiSource, /applyExifOrientation/);
 });
 
-test("release metadata is 1.6.5 with the requested APK name", () => {
+test("AI food analysis supports 7 provider presets and model list detection", () => {
+  for (const preset of ["OpenAI", "Claude", "Gemini", "Grok", "GLM", "DeepSeek", "Qwen"]) {
+    assert.match(settingsSource, new RegExp(`label = "${preset}"`));
+  }
+  assert.match(settingsSource, /fun deriveModelsEndpoint\(/);
+  assert.match(settingsSource, /fun isAnthropicEndpoint\(/);
+  assert.match(analyzerSource, /suspend fun fetchModels\(/);
+  assert.match(analyzerSource, /fun parseModelListResponse\(/);
+  assert.match(viewModelSource, /suspend fun fetchAiModels\(/);
+  assert.match(dialogSource, /AI_PROVIDER_PRESETS/);
+  assert.match(dialogSource, /检测模型列表/);
+  assert.match(uiSource, /onFetchModels = viewModel::fetchAiModels/);
+  assert.match(foodUiSource, /onFetchModels = viewModel::fetchAiModels/);
+});
+
+test("release metadata is 1.6.6 with the requested APK name", () => {
   const buildSource = source("app/build.gradle.kts");
-  assert.match(buildSource, /versionCode = 92/);
-  assert.match(buildSource, /versionName = "1\.6\.5"/);
+  assert.match(buildSource, /versionCode = 93/);
+  assert.match(buildSource, /versionName = "1\.6\.6"/);
   assert.match(buildSource, /register\("copyReleaseApkWithVersion"\)/);
   assert.match(buildSource, /source\.copyTo\(target, overwrite = true\)/);
-  assert.match(readmeSource, /GymStatistics 1\.6\.5\.apk/);
+  assert.match(readmeSource, /GymStatistics 1\.6\.6\.apk/);
 });

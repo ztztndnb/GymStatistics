@@ -460,6 +460,7 @@ fun FoodAnalysisScreen(viewModel: GymViewModel, onBack: () -> Unit) {
             onSave = viewModel::saveAiSettings,
             onDelete = viewModel::clearDeepSeekApiKey,
             onDismiss = { showKeyDialog = false },
+            onFetchModels = viewModel::fetchAiModels,
         )
     }
 

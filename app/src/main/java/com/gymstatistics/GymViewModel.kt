@@ -546,10 +546,23 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         message = "API Key 已删除"
     }
 
+    suspend fun fetchAiModels(apiKeyInput: String, endpointInput: String): Result<List<String>> {
+        val effectiveKey = apiKeyInput.trim().ifEmpty { aiSettings.getApiKey().orEmpty() }
+        if (effectiveKey.isBlank()) {
+            return Result.failure(IllegalArgumentException("请先输入或配置 API Key"))
+        }
+        return runCatching {
+            foodAnalyzer.fetchModels(apiKey = effectiveKey, endpoint = endpointInput)
+        }.recoverCatching { error ->
+            if (error is CancellationException) throw error
+            throw IllegalStateException(formatNetworkErrorMessage(error), error)
+        }
+    }
+
     fun analyzeFoodImage(uri: Uri) {
         val key = aiSettings.getApiKey()
         if (key.isNullOrBlank()) {
-            message = "请先配置 DeepSeek API Key"
+            message = "请先配置 API Key"
             return
         }
         val endpoint = aiSettings.getEndpoint()

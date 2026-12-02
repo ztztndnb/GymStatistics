@@ -11,11 +11,14 @@ import com.gymstatistics.data.DEFAULT_AI_MODEL
 import com.gymstatistics.data.FoodAnalysisItem
 import com.gymstatistics.data.FoodAnalysisRecord
 import com.gymstatistics.data.applyExifOrientation
+import com.gymstatistics.data.deriveModelsEndpoint
+import com.gymstatistics.data.isAnthropicEndpoint
 import com.gymstatistics.data.normalizeAiModel
 import com.gymstatistics.data.normalizeChatCompletionsEndpoint
 import com.gymstatistics.data.readExifOrientation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -77,6 +80,118 @@ internal fun formatNetworkErrorMessage(error: Throwable): String = when (error) 
     else -> error.message?.takeIf(String::isNotBlank) ?: "食物分析失败"
 }
 
+private const val ANTHROPIC_API_VERSION = "2023-06-01"
+
+internal fun buildAnalyzeRequestBody(
+    model: String,
+    dataUri: String,
+    isAnthropic: Boolean,
+): String {
+    if (isAnthropic) {
+        val header = dataUri.substringBefore(";base64,", "data:image/jpeg")
+        val mediaType = header.removePrefix("data:").ifBlank { "image/jpeg" }
+        val base64Data = dataUri.substringAfter(";base64,", dataUri)
+        val request = buildJsonObject {
+            put("model", model)
+            put("max_tokens", 2048)
+            put("temperature", 0.1)
+            put("system", FoodAnalysisPrompt.system)
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "image")
+                            put("source", buildJsonObject {
+                                put("type", "base64")
+                                put("media_type", mediaType)
+                                put("data", base64Data)
+                            })
+                        })
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", "请分析这张食品图片，严格按照系统要求返回 JSON。")
+                        })
+                    })
+                })
+            })
+        }
+        return request.toString()
+    }
+
+    val request = buildJsonObject {
+        put("model", model)
+        put("temperature", 0.1)
+        put("response_format", buildJsonObject { put("type", "json_object") })
+        put("messages", buildJsonArray {
+            add(buildJsonObject {
+                put("role", "system")
+                put("content", FoodAnalysisPrompt.system)
+            })
+            add(buildJsonObject {
+                put("role", "user")
+                put("content", buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", "请分析这张食品图片，严格按照系统要求返回 JSON。")
+                    })
+                    add(buildJsonObject {
+                        put("type", "image_url")
+                        put("image_url", buildJsonObject { put("url", dataUri) })
+                    })
+                })
+            })
+        })
+    }
+    return request.toString()
+}
+
+internal fun extractAssistantContent(responseText: String, isAnthropic: Boolean): String {
+    val root = AppJson.json.parseToJsonElement(responseText).jsonObject
+    val raw = if (isAnthropic) {
+        root.getValue("content").jsonArray
+            .mapNotNull { part ->
+                val obj = part as? JsonObject ?: return@mapNotNull null
+                (obj["text"] as? JsonPrimitive)?.contentOrNull
+            }
+            .joinToString("\n")
+    } else {
+        val message = root.getValue("choices").jsonArray.first()
+            .jsonObject.getValue("message").jsonObject
+        when (val contentEl = message.getValue("content")) {
+            is JsonPrimitive -> contentEl.content
+            is JsonArray -> contentEl.mapNotNull { part ->
+                val obj = part as? JsonObject ?: return@mapNotNull null
+                (obj["text"] as? JsonPrimitive)?.contentOrNull
+            }.joinToString("\n")
+            else -> throw IllegalArgumentException("Unsupported content format")
+        }
+    }
+    val cleaned = raw
+        .trim()
+        .removePrefix("```json")
+        .removePrefix("```")
+        .removeSuffix("```")
+        .trim()
+    if (cleaned.startsWith("{") && cleaned.endsWith("}")) return cleaned
+    val start = cleaned.indexOf('{')
+    val end = cleaned.lastIndexOf('}')
+    return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+}
+
+internal fun parseModelListResponse(responseBody: String): List<String> {
+    val root = AppJson.json.parseToJsonElement(responseBody).jsonObject
+    val array = (root["data"] as? JsonArray) ?: (root["models"] as? JsonArray)
+        ?: throw IOException("接口返回格式不支持模型列表解析")
+    return array.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val id = (obj["id"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["name"] as? JsonPrimitive)?.contentOrNull
+            ?: return@mapNotNull null
+        id.trim().removePrefix("models/").takeIf(String::isNotBlank)
+    }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+}
+
 class DeepSeekFoodAnalyzer(private val context: Context) {
 
     companion object {
@@ -85,6 +200,7 @@ class DeepSeekFoodAnalyzer(private val context: Context) {
         private const val MAX_IMAGE_SIDE = 1600
         private const val CONNECT_TIMEOUT_MS = 20_000
         private const val READ_TIMEOUT_MS = 90_000
+        private const val MODELS_READ_TIMEOUT_MS = 20_000
     }
 
     suspend fun analyze(
@@ -93,45 +209,16 @@ class DeepSeekFoodAnalyzer(private val context: Context) {
         endpoint: String = DEFAULT_ENDPOINT,
         model: String = MODEL,
     ): FoodAnalysisRecord = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "请先配置 DeepSeek API Key" }
+        require(apiKey.isNotBlank()) { "请先配置 API Key" }
         val targetEndpoint = normalizeChatCompletionsEndpoint(endpoint)
         val targetModel = normalizeAiModel(model)
+        val anthropic = isAnthropicEndpoint(targetEndpoint)
         val dataUri = imageDataUri(uri)
-        val request = buildJsonObject {
-            put("model", targetModel)
-            put("temperature", 0.1)
-            put("response_format", buildJsonObject { put("type", "json_object") })
-            put("messages", buildJsonArray {
-                add(buildJsonObject {
-                    put("role", "system")
-                    put("content", FoodAnalysisPrompt.system)
-                })
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("content", buildJsonArray {
-                        add(buildJsonObject {
-                            put("type", "text")
-                            put("text", "请分析这张食品图片，严格按照系统要求返回 JSON。")
-                        })
-                        add(buildJsonObject {
-                            put("type", "image_url")
-                            put("image_url", buildJsonObject { put("url", dataUri) })
-                        })
-                    })
-                })
-            })
-        }
+        val requestBody = buildAnalyzeRequestBody(targetModel, dataUri, anthropic)
 
-        val responseText = post(targetEndpoint, request.toString(), apiKey)
+        val responseText = post(targetEndpoint, requestBody, apiKey, anthropic)
         val content = runCatching {
-            AppJson.json.parseToJsonElement(responseText).jsonObject
-                .getValue("choices").jsonArray.first()
-                .jsonObject.getValue("message").jsonObject
-                .getValue("content").jsonPrimitive.content
-                .removePrefix("```json")
-                .removePrefix("```")
-                .removeSuffix("```")
-                .trim()
+            extractAssistantContent(responseText, anthropic)
         }.getOrElse {
             throw IOException("模型返回格式异常，请确认该模型支持图片分析")
         }
@@ -144,18 +231,66 @@ class DeepSeekFoodAnalyzer(private val context: Context) {
         result
     }
 
-    private fun post(endpoint: String, body: String, apiKey: String): String {
+    suspend fun fetchModels(
+        apiKey: String,
+        endpoint: String = DEFAULT_ENDPOINT,
+    ): List<String> = withContext(Dispatchers.IO) {
+        require(apiKey.isNotBlank()) { "请先输入或配置 API Key" }
+        val modelsEndpoint = deriveModelsEndpoint(endpoint)
+        val anthropic = isAnthropicEndpoint(endpoint) || isAnthropicEndpoint(modelsEndpoint)
+        val responseText = get(modelsEndpoint, apiKey, anthropic)
+        val models = runCatching { parseModelListResponse(responseText) }.getOrElse { error ->
+            throw IOException(error.message ?: "无法解析模型列表响应", error)
+        }
+        if (models.isEmpty()) {
+            throw IOException("未检测到可用模型，请检查接口地址或账号权限")
+        }
+        models
+    }
+
+    private fun applyAuthHeaders(connection: HttpURLConnection, apiKey: String, anthropic: Boolean) {
+        if (anthropic) {
+            connection.setRequestProperty("x-api-key", apiKey.trim())
+            connection.setRequestProperty("anthropic-version", ANTHROPIC_API_VERSION)
+        } else {
+            connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+        }
+        connection.setRequestProperty("Accept", "application/json")
+    }
+
+    private fun post(endpoint: String, body: String, apiKey: String, anthropic: Boolean): String {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             doOutput = true
-            setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            applyAuthHeaders(this, apiKey, anthropic)
             setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
         }
         return try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (statusCode !in 200..299) {
+                throw IOException(formatHttpErrorMessage(statusCode, response))
+            }
+            response
+        } catch (e: IOException) {
+            throw IOException(formatNetworkErrorMessage(e), e)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun get(endpoint: String, apiKey: String, anthropic: Boolean): String {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = MODELS_READ_TIMEOUT_MS
+            applyAuthHeaders(this, apiKey, anthropic)
+        }
+        return try {
             val statusCode = connection.responseCode
             val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()

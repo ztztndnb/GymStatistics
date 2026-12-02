@@ -15,6 +15,77 @@ import javax.crypto.spec.GCMParameterSpec
 internal const val DEFAULT_AI_ENDPOINT = "https://api.deepseek.com/chat/completions"
 internal const val DEFAULT_AI_MODEL = "deepseek-flash"
 
+internal data class AiProviderPreset(
+    val id: String,
+    val label: String,
+    val endpoint: String,
+    val defaultModel: String,
+)
+
+internal val AI_PROVIDER_PRESETS: List<AiProviderPreset> = listOf(
+    AiProviderPreset(
+        id = "deepseek",
+        label = "DeepSeek",
+        endpoint = DEFAULT_AI_ENDPOINT,
+        defaultModel = DEFAULT_AI_MODEL,
+    ),
+    AiProviderPreset(
+        id = "openai",
+        label = "OpenAI",
+        endpoint = "https://api.openai.com/v1/chat/completions",
+        defaultModel = "gpt-4o-mini",
+    ),
+    AiProviderPreset(
+        id = "claude",
+        label = "Claude",
+        endpoint = "https://api.anthropic.com/v1/messages",
+        defaultModel = "claude-sonnet-4-5",
+    ),
+    AiProviderPreset(
+        id = "gemini",
+        label = "Gemini",
+        endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        defaultModel = "gemini-2.5-flash",
+    ),
+    AiProviderPreset(
+        id = "grok",
+        label = "Grok",
+        endpoint = "https://api.x.ai/v1/chat/completions",
+        defaultModel = "grok-2-vision-1212",
+    ),
+    AiProviderPreset(
+        id = "glm",
+        label = "GLM",
+        endpoint = "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+        defaultModel = "glm-4v-flash",
+    ),
+    AiProviderPreset(
+        id = "qwen",
+        label = "Qwen",
+        endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+        defaultModel = "qwen-vl-max",
+    ),
+)
+
+internal fun isAnthropicEndpoint(endpoint: String): Boolean {
+    val uri = runCatching { URI(endpoint.trim()) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase().orEmpty()
+    val path = (uri.rawPath ?: "").trimEnd('/').lowercase()
+    return host == "api.anthropic.com" || path.endsWith("/messages")
+}
+
+internal fun findAiProviderPreset(endpoint: String): AiProviderPreset? {
+    val normalized = runCatching { normalizeChatCompletionsEndpoint(endpoint) }.getOrNull() ?: return null
+    val targetUri = runCatching { URI(normalized) }.getOrNull() ?: return null
+    val targetHost = targetUri.host?.lowercase() ?: return null
+    val targetPath = (targetUri.rawPath ?: "").trimEnd('/').lowercase()
+    return AI_PROVIDER_PRESETS.firstOrNull { preset ->
+        val presetUri = runCatching { URI(preset.endpoint) }.getOrNull() ?: return@firstOrNull false
+        presetUri.host?.equals(targetHost, ignoreCase = true) == true &&
+            (presetUri.rawPath ?: "").trimEnd('/').equals(targetPath, ignoreCase = true)
+    }
+}
+
 internal fun normalizeChatCompletionsEndpoint(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return DEFAULT_AI_ENDPOINT
@@ -26,7 +97,11 @@ internal fun normalizeChatCompletionsEndpoint(raw: String): String {
     val host = uri.host?.takeIf(String::isNotBlank)
         ?: throw IllegalArgumentException("接口地址格式无效")
     val rawPath = (uri.rawPath ?: "").trimEnd('/')
+    val isAnthropicHost = host.equals("api.anthropic.com", ignoreCase = true)
     val normalizedPath = when {
+        rawPath.endsWith("/messages") -> rawPath
+        isAnthropicHost && rawPath.isEmpty() -> "/v1/messages"
+        isAnthropicHost && !rawPath.endsWith("/chat/completions") -> "$rawPath/messages"
         rawPath.isEmpty() -> "/chat/completions"
         rawPath.endsWith("/chat/completions") -> rawPath
         else -> "$rawPath/chat/completions"
@@ -34,6 +109,31 @@ internal fun normalizeChatCompletionsEndpoint(raw: String): String {
     val portPart = if (uri.port != -1) ":${uri.port}" else ""
     val queryPart = uri.rawQuery?.takeIf(String::isNotBlank)?.let { "?$it" }.orEmpty()
     return "https://$host$portPart$normalizedPath$queryPart"
+}
+
+internal fun deriveModelsEndpoint(raw: String): String {
+    val trimmed = raw.trim()
+    val target = if (trimmed.isEmpty()) DEFAULT_AI_ENDPOINT else trimmed
+    val uri = runCatching { URI(target) }.getOrNull()
+        ?: throw IllegalArgumentException("接口地址格式无效")
+    if (!uri.scheme.equals("https", ignoreCase = true)) {
+        throw IllegalArgumentException("接口地址必须以 https:// 开头")
+    }
+    val host = uri.host?.takeIf(String::isNotBlank)
+        ?: throw IllegalArgumentException("接口地址格式无效")
+    val rawPath = (uri.rawPath ?: "").trimEnd('/')
+    val isAnthropicHost = host.equals("api.anthropic.com", ignoreCase = true)
+    val modelsPath = when {
+        rawPath.endsWith("/models") -> rawPath
+        rawPath.endsWith("/chat/completions") -> rawPath.removeSuffix("/chat/completions") + "/models"
+        rawPath.endsWith("/messages") -> rawPath.removeSuffix("/messages") + "/models"
+        isAnthropicHost && rawPath.isEmpty() -> "/v1/models"
+        rawPath.isEmpty() -> "/models"
+        else -> "$rawPath/models"
+    }
+    val portPart = if (uri.port != -1) ":${uri.port}" else ""
+    val queryPart = uri.rawQuery?.takeIf(String::isNotBlank)?.let { "?$it" }.orEmpty()
+    return "https://$host$portPart$modelsPath$queryPart"
 }
 
 internal fun normalizeAiModel(raw: String): String =
