@@ -343,11 +343,11 @@ test("AI food analysis supports custom HTTPS endpoint/model, detailed errors, an
   assert.match(foodUiSource, /applyExifOrientation/);
 });
 
-test("release metadata is 1.5.11 with the requested APK name", () => {
+test("release metadata is 1.5.12 with the requested APK name", () => {
   const buildSource = source("app/build.gradle.kts");
-  assert.match(buildSource, /versionCode = 85/);
-  assert.match(buildSource, /versionName = "1\.5\.11"/);
+  assert.match(buildSource, /versionCode = 86/);
+  assert.match(buildSource, /versionName = "1\.5\.12"/);
   assert.match(buildSource, /register\("copyReleaseApkWithVersion"\)/);
   assert.match(buildSource, /source\.copyTo\(target, overwrite = true\)/);
-  assert.match(readmeSource, /GymStatistics 1\.5\.11\.apk/);
+  assert.match(readmeSource, /GymStatistics 1\.5\.12\.apk/);
 });

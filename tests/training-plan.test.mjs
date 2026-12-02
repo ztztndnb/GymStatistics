@@ -18,6 +18,7 @@ const gymAppSource = [
 const workoutPrefsSource = read("app/src/main/java/com/gymstatistics/data/WorkoutPreferences.kt");
 const viewModelSource = read("app/src/main/java/com/gymstatistics/GymViewModel.kt");
 const serverSource = read("app/src/main/java/com/gymstatistics/server/LanSyncServer.kt");
+const backupCodecSource = read("app/src/main/java/com/gymstatistics/data/BackupCodec.kt");
 const modelsSource = read("app/src/main/java/com/gymstatistics/data/Models.kt");
 const planSource = fs.existsSync(new URL("../app/src/main/java/com/gymstatistics/data/TrainingPlan.kt", import.meta.url))
   ? read("app/src/main/java/com/gymstatistics/data/TrainingPlan.kt")
@@ -153,13 +154,13 @@ test("training plan action editor exposes unit choices", () => {
 });
 
 test("LAN sync includes plan data and keeps date imports session-scoped", () => {
-  assert.match(serverSource, /trainingPlan = data\.trainingPlan/);
-  assert.match(serverSource, /importHandler\(req\.sessions, mode, req\.overwriteDuplicates, req\.trainingPlan, req\.bodyData\)/);
+  assert.match(backupCodecSource, /trainingPlan = data\.trainingPlan/);
+  assert.match(serverSource, /importHandler\(bundle, mode, req\.overwriteDuplicates\)/);
   assert.match(viewModelSource, /mode is ImportMode\.ALL && trainingPlan != null/);
 });
 
 test("release metadata and README are bumped for the current release", () => {
-  assert.match(buildSource, /versionCode = 85/);
-  assert.match(buildSource, /versionName = "1\.5\.11"/);
-  assert.match(readmeSource, /GymStatistics 1\.5\.11\.apk/);
+  assert.match(buildSource, /versionCode = 86/);
+  assert.match(buildSource, /versionName = "1\.5\.12"/);
+  assert.match(readmeSource, /GymStatistics 1\.5\.12\.apk/);
 });

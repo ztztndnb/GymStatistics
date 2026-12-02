@@ -51,8 +51,11 @@ data class WorkoutData(
 data class SyncPayload(
     val exportedAt: String,
     val sessions: List<SessionRecord>,
+    val suppressedFatigue: Set<String> = emptySet(),
     val trainingPlan: TrainingPlan? = null,
     val bodyData: BodyData? = null,
+    val nutritionFavorites: Set<String> = emptySet(),
+    val foodAnalyses: List<FoodAnalysisRecord> = emptyList(),
 )
 
 /** How an import is scoped. */
@@ -76,8 +79,11 @@ data class ImportRequest(
     val date: String? = null,
     val overwriteDuplicates: Boolean = false,
     val sessions: List<SessionRecord> = emptyList(),
+    val suppressedFatigue: Set<String>? = null,
     val trainingPlan: TrainingPlan? = null,
     val bodyData: BodyData? = null,
+    val nutritionFavorites: Set<String>? = null,
+    val foodAnalyses: List<FoodAnalysisRecord>? = null,
 )
 
 /** Response of a POST /api/import. */

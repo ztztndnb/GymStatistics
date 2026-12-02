@@ -2,6 +2,8 @@ package com.gymstatistics.server
 
 import android.content.Context
 import com.gymstatistics.data.AppJson
+import com.gymstatistics.data.BackupBundle
+import com.gymstatistics.data.BackupExtras
 import com.gymstatistics.data.BodyData
 import com.gymstatistics.data.ImportMode
 import com.gymstatistics.data.ImportRequest
@@ -11,6 +13,8 @@ import com.gymstatistics.data.SessionRecord
 import com.gymstatistics.data.SyncPayload
 import com.gymstatistics.data.TrainingPlan
 import com.gymstatistics.data.WorkoutData
+import com.gymstatistics.data.buildSyncPayload
+import com.gymstatistics.data.buildWorkoutsCsv
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
@@ -52,17 +56,35 @@ private object PayloadTooLargeStatus : IStatus {
 class LanSyncServer(
     private val port: Int,
     private val dataProvider: () -> WorkoutData,
-    private val importHandler: (List<SessionRecord>, ImportMode, Boolean, TrainingPlan?, BodyData?) -> ImportResult,
+    private val importHandler: (BackupBundle, ImportMode, Boolean) -> ImportResult,
     private val dashboardHtml: String,
     val authToken: String = generateSyncToken(),
+    private val extrasProvider: () -> BackupExtras = { BackupExtras() },
 ) : NanoHTTPD("0.0.0.0", port) {
+
+    constructor(
+        port: Int,
+        dataProvider: () -> WorkoutData,
+        importHandler: (List<SessionRecord>, ImportMode, Boolean, TrainingPlan?, BodyData?) -> ImportResult,
+        dashboardHtml: String,
+        authToken: String = generateSyncToken(),
+    ) : this(
+        port = port,
+        dataProvider = dataProvider,
+        importHandler = { bundle, mode, overwrite ->
+            importHandler(bundle.sessions, mode, overwrite, bundle.trainingPlan, bundle.bodyData)
+        },
+        dashboardHtml = dashboardHtml,
+        authToken = authToken,
+    )
 
     constructor(
         context: Context,
         port: Int,
         dataProvider: () -> WorkoutData,
-        importHandler: (List<SessionRecord>, ImportMode, Boolean, TrainingPlan?, BodyData?) -> ImportResult,
+        importHandler: (BackupBundle, ImportMode, Boolean) -> ImportResult,
         authToken: String = generateSyncToken(),
+        extrasProvider: () -> BackupExtras = { BackupExtras() },
     ) : this(
         port = port,
         dataProvider = dataProvider,
@@ -73,6 +95,7 @@ class LanSyncServer(
             "<html><body><h3>dashboard.html missing</h3></body></html>"
         },
         authToken = authToken,
+        extrasProvider = extrasProvider,
     )
 
     private fun nowIso(): String =
@@ -122,31 +145,19 @@ class LanSyncServer(
 
             "/api/workouts" -> {
                 if (!isAuthorized(session)) return unauthorizedJson()
-                val data = dataProvider()
-                val payload = SyncPayload(
-                    exportedAt = nowIso(),
-                    sessions = data.sessions,
-                    trainingPlan = data.trainingPlan,
-                    bodyData = data.bodyData,
-                )
+                val payload = buildSyncPayload(dataProvider(), extrasProvider(), nowIso())
                 respond(Status.OK, "application/json; charset=utf-8", AppJson.json.encodeToString(SyncPayload.serializer(), payload))
             }
 
             "/api/export.json" -> {
                 if (!isAuthorized(session)) return unauthorizedJson()
-                val data = dataProvider()
-                val payload = SyncPayload(
-                    exportedAt = nowIso(),
-                    sessions = data.sessions,
-                    trainingPlan = data.trainingPlan,
-                    bodyData = data.bodyData,
-                )
+                val payload = buildSyncPayload(dataProvider(), extrasProvider(), nowIso())
                 respond(Status.OK, "application/json; charset=utf-8", AppJson.json.encodeToString(SyncPayload.serializer(), payload), attachmentName("json"))
             }
 
             "/api/export.csv" -> {
                 if (!isAuthorized(session)) return unauthorizedJson()
-                respond(Status.OK, "text/csv; charset=utf-8", "\uFEFF" + buildCsv(dataProvider()), attachmentName("csv"))
+                respond(Status.OK, "text/csv; charset=utf-8", "\uFEFF" + buildWorkoutsCsv(dataProvider()), attachmentName("csv"))
             }
 
             "/api/import" -> {
@@ -229,7 +240,15 @@ class LanSyncServer(
             }
             val req = AppJson.json.decodeFromString(ImportRequest.serializer(), body)
             val mode = if (req.mode == "date" && req.date != null) ImportMode.DATE(req.date) else ImportMode.ALL
-            val r = importHandler(req.sessions, mode, req.overwriteDuplicates, req.trainingPlan, req.bodyData)
+            val bundle = BackupBundle(
+                sessions = req.sessions,
+                suppressedFatigue = req.suppressedFatigue,
+                trainingPlan = req.trainingPlan,
+                bodyData = req.bodyData,
+                nutritionFavorites = req.nutritionFavorites,
+                foodAnalyses = req.foodAnalyses,
+            )
+            val r = importHandler(bundle, mode, req.overwriteDuplicates)
             val resp = ImportResponse(r.added, r.duplicates, r.skipped, r.overwritten)
             respond(Status.OK, "application/json; charset=utf-8", AppJson.json.encodeToString(ImportResponse.serializer(), resp))
         } catch (e: Exception) {
@@ -245,20 +264,4 @@ class LanSyncServer(
                     addHeader("Content-Disposition", "attachment; filename=\"$attachment\"")
                 }
             }
-
-    private fun buildCsv(data: WorkoutData): String {
-        val sb = StringBuilder("date,exercise,data,unit,count,sets\n")
-        for (s in data.sessions.sortedBy { it.date }) {
-            for (e in s.exercises) {
-                val d = e.data?.let { it.toString() } ?: ""
-                sb.append("${csvEscape(s.date)},${csvEscape(e.name)},$d,${csvEscape(e.unit)},${e.count ?: ""},${e.sets ?: ""}\n")
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun csvEscape(v: String): String =
-        if (v.contains(',') || v.contains('"') || v.contains('\n')) {
-            "\"" + v.replace("\"", "\"\"") + "\""
-        } else v
 }

@@ -404,6 +404,7 @@ fun GymApp(viewModel: GymViewModel) {
                         onOpenStatistics = { name -> navigation = navigation.selectHistoryAction(name).open(Screen.STATS) },
                         onSetFatigueSuppressed = { name, sup -> viewModel.setFatigueSuppressed(name, sup) },
                         onEditMuscles = { name, muscles -> viewModel.updateMusclesForAction(name, muscles) },
+                        onRenameOrMergeAction = viewModel::renameOrMergeAction,
                         onBack = { navigation = navigation.back() },
                         onPickFill = { name, record ->
                             prefillExercise = ExerciseRecord(name = name, data = record.data, unit = record.unit, count = record.count, sets = record.sets, muscles = record.muscles)

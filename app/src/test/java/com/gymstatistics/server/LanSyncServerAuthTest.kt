@@ -1,6 +1,10 @@
 package com.gymstatistics.server
 
+import com.gymstatistics.data.BackupExtras
+import com.gymstatistics.data.ExerciseRecord
+import com.gymstatistics.data.FoodAnalysisRecord
 import com.gymstatistics.data.ImportResult
+import com.gymstatistics.data.MuscleSelection
 import com.gymstatistics.data.SessionRecord
 import com.gymstatistics.data.WorkoutData
 import fi.iki.elonen.NanoHTTPD
@@ -128,5 +132,59 @@ class LanSyncServerAuthTest {
             ),
         )
         assertEquals(200, valid.status.requestStatus)
+    }
+
+    @Test
+    fun exportsIncludeFullBackupFieldsAndCsvMusclesAndNotes() {
+        val server = LanSyncServer(
+            port = 0,
+            dataProvider = {
+                WorkoutData(
+                    sessions = listOf(
+                        SessionRecord(
+                            id = "s1",
+                            date = "2026-12-01",
+                            exercises = listOf(
+                                ExerciseRecord(
+                                    name = "卧推",
+                                    id = "e1",
+                                    data = 80.0,
+                                    unit = "kg",
+                                    count = 8,
+                                    sets = 4,
+                                    note = "状态不错",
+                                    muscles = listOf(MuscleSelection("chest", "胸大肌")),
+                                ),
+                            ),
+                        ),
+                    ),
+                    suppressedFatigue = setOf("卧推"),
+                )
+            },
+            importHandler = { bundle, _, _ -> ImportResult(added = bundle.sessions.size) },
+            dashboardHtml = "<html></html>",
+            authToken = "ABCD2345",
+            extrasProvider = {
+                BackupExtras(
+                    nutritionFavorites = setOf("49"),
+                    foodAnalyses = listOf(FoodAnalysisRecord(id = "f1", createdAt = "2026-12-01T12:00:00", foodName = "鸡胸肉")),
+                )
+            },
+        )
+        val authHeaders = mapOf("x-sync-token" to "ABCD2345")
+
+        val jsonResp = server.serve(FakeSession(server, "/api/export.json", reqHeaders = authHeaders))
+        assertEquals(200, jsonResp.status.requestStatus)
+        val jsonBody = jsonResp.data.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        assertTrue(jsonBody.contains("\"suppressedFatigue\":[\"卧推\"]"))
+        assertTrue(jsonBody.contains("\"nutritionFavorites\":[\"49\"]"))
+        assertTrue(jsonBody.contains("\"food_name\":\"鸡胸肉\""))
+
+        val csvResp = server.serve(FakeSession(server, "/api/export.csv", reqHeaders = authHeaders))
+        assertEquals(200, csvResp.status.requestStatus)
+        val csvBody = csvResp.data.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        assertTrue(csvBody.contains("date,exercise,data,unit,count,sets,muscles,note"))
+        assertTrue(csvBody.contains("胸大肌"))
+        assertTrue(csvBody.contains("状态不错"))
     }
 }

@@ -254,8 +254,11 @@
         date: selection.date,
         overwriteDuplicates,
         sessions: pendingImport.sessions,
+        suppressedFatigue: pendingImport.suppressedFatigue,
         trainingPlan: pendingImport.trainingPlan,
         bodyData: pendingImport.bodyData,
+        nutritionFavorites: pendingImport.nutritionFavorites,
+        foodAnalyses: pendingImport.foodAnalyses,
       }),
     });
     const result = await response.json();
@@ -274,7 +277,13 @@
       pendingImport = parseBundle(await file.text());
       const sessions = pendingImport.sessions;
       const bodyCount = pendingImport.bodyData?.records?.length || 0;
-      document.getElementById("importFileInfo").textContent = `${file.name}：${sessions.length} 条训练记录 / ${bodyCount} 天身体数据`;
+      const foodCount = Array.isArray(pendingImport.foodAnalyses) ? pendingImport.foodAnalyses.length : 0;
+      const favCount = Array.isArray(pendingImport.nutritionFavorites) ? pendingImport.nutritionFavorites.length : 0;
+      const extras = [];
+      if (foodCount > 0) extras.push(`${foodCount} 条食物分析`);
+      if (favCount > 0) extras.push(`${favCount} 项营养收藏`);
+      const extraText = extras.length > 0 ? ` / ${extras.join(" / ")}` : "";
+      document.getElementById("importFileInfo").textContent = `${file.name}：${sessions.length} 条训练记录 / ${bodyCount} 天身体数据${extraText}`;
       document.getElementById("importBtn").disabled = false;
       setImportStatus("文件已读取，请选择导入范围后开始导入。");
     } catch (err) {

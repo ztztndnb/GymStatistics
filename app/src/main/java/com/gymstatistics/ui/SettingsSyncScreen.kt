@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -45,16 +47,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gymstatistics.GymViewModel
-import com.gymstatistics.data.AppJson
-import com.gymstatistics.data.BodyData
+import com.gymstatistics.data.BackupBundle
 import com.gymstatistics.data.ImportMode
-import com.gymstatistics.data.SessionRecord
-import com.gymstatistics.data.TrainingPlan
-import com.gymstatistics.data.WorkoutData
 import com.gymstatistics.data.WorkoutMode
-import com.gymstatistics.data.validateBodyData
+import com.gymstatistics.data.parseBackupJson
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +72,50 @@ internal fun SettingsPage(
     val foodState = viewModel.foodState
     val keyConfigured = foodState.deepSeekKeyConfigured
     var showKeyDialog by remember { mutableStateOf(false) }
+    var exportBusy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val localImport = rememberBackupImportController(viewModel)
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportBusy = true
+        scope.launch {
+            try {
+                val payload = viewModel.exportBackupJson()
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("无法打开目标文件")
+                    out.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                }
+                viewModel.showMessage("已导出本机 JSON 备份")
+            } catch (e: Exception) {
+                viewModel.showMessage("导出 JSON 失败：${e.message ?: "请重试"}")
+            } finally {
+                exportBusy = false
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportBusy = true
+        scope.launch {
+            try {
+                val csv = viewModel.exportWorkoutsCsv()
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("无法打开目标文件")
+                    out.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+                }
+                viewModel.showMessage("已导出训练 CSV 表格")
+            } catch (e: Exception) {
+                viewModel.showMessage("导出 CSV 失败：${e.message ?: "请重试"}")
+            } finally {
+                exportBusy = false
+            }
+        }
+    }
 
     BackHandler { onBack() }
     Scaffold(
@@ -82,7 +129,13 @@ internal fun SettingsPage(
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+        ) {
             Text("训练模式", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
             WorkoutModeSwitch(
@@ -111,6 +164,39 @@ internal fun SettingsPage(
             Spacer(Modifier.height(24.dp))
             Text("数据与同步", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("本机备份与恢复", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "无需电脑，导出或恢复包含训练记录、训练计划、身体数据、疲劳预警设置、营养库收藏与 AI 食物分析历史的完整备份。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                    Button(
+                        enabled = !exportBusy,
+                        onClick = { exportJsonLauncher.launch(backupFileName("json")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("导出本机 JSON 备份")
+                    }
+                    OutlinedButton(
+                        enabled = !exportBusy,
+                        onClick = { exportCsvLauncher.launch(backupFileName("csv")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("导出训练 CSV 表格")
+                    }
+                    OutlinedButton(
+                        enabled = !exportBusy,
+                        onClick = localImport.launchPicker,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("从本机文件恢复备份")
+                    }
+                    localImport.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = onSync, modifier = Modifier.fillMaxWidth()) { Text("局域网同步") }
         }
     }
@@ -132,51 +218,10 @@ internal fun SettingsPage(
 internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
     val syncState = viewModel.syncState
     val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(syncState.syncUrl) { copied = false }
 
-    // import flow state
-    var pendingImport by remember { mutableStateOf<ImportBundle?>(null) }
-    var showImportDialog by remember { mutableStateOf(false) }
-    var importMode by remember { mutableStateOf<ImportMode>(ImportMode.ALL) }
-    var importDate by remember { mutableStateOf(LocalDate.now().toString()) }
-    var showDupDialog by remember { mutableStateOf(false) }
-    var importError by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf(false) }
-    val importScope = rememberCoroutineScope()
-    fun startImport(overwrite: Boolean) {
-        val bundle = pendingImport ?: return
-        val mode = if (importMode is ImportMode.ALL) ImportMode.ALL else ImportMode.DATE(importDate)
-        importing = true
-        importError = null
-        importScope.launch {
-            try {
-                viewModel.importBackup(bundle.sessions, mode, overwrite, if (mode is ImportMode.ALL) bundle.trainingPlan else null, bundle.bodyData)
-                showImportDialog = false; showDupDialog = false; pendingImport = null
-            } catch (e: Exception) {
-                importError = e.message ?: "导入失败，请检查文件后重试"
-            } finally { importing = false }
-        }
-    }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val json = try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                } ?: ""
-            } catch (e: Exception) { "" }
-            try {
-                val parsed = parseImportData(json)
-                require(parsed.sessions.isNotEmpty() || parsed.trainingPlan != null || parsed.bodyData != null) { "文件中没有可导入的数据" }
-                pendingImport = parsed
-                importMode = ImportMode.ALL
-                importDate = LocalDate.now().toString()
-                importError = null
-                showImportDialog = true
-            } catch (e: Exception) { importError = e.message ?: "无法读取导入文件" }
-        }
-    }
+    val localImport = rememberBackupImportController(viewModel)
 
     BackHandler { onBack() }
 
@@ -255,17 +300,74 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = { filePicker.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = localImport.launchPicker, modifier = Modifier.fillMaxWidth()) {
                 Text("从文件导入数据")
             }
-            importError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            localImport.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+private class BackupImportController(
+    val launchPicker: () -> Unit,
+    val error: String?,
+)
+
+@Composable
+private fun rememberBackupImportController(viewModel: GymViewModel): BackupImportController {
+    val context = LocalContext.current
+    var pendingImport by remember { mutableStateOf<BackupBundle?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importMode by remember { mutableStateOf<ImportMode>(ImportMode.ALL) }
+    var importDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var showDupDialog by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val importScope = rememberCoroutineScope()
+
+    fun startImport(overwrite: Boolean) {
+        val bundle = pendingImport ?: return
+        val mode = if (importMode is ImportMode.ALL) ImportMode.ALL else ImportMode.DATE(importDate)
+        importing = true
+        importError = null
+        importScope.launch {
+            try {
+                viewModel.importBackup(bundle, mode, overwrite)
+                showImportDialog = false
+                showDupDialog = false
+                pendingImport = null
+            } catch (e: Exception) {
+                importError = e.message ?: "导入失败，请检查文件后重试"
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val json = try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                } ?: ""
+            } catch (_: Exception) { "" }
+            try {
+                val parsed = parseBackupJson(json)
+                require(parsed.hasAnyData) { "文件中没有可导入的数据" }
+                pendingImport = parsed
+                importMode = ImportMode.ALL
+                importDate = LocalDate.now().toString()
+                importError = null
+                showImportDialog = true
+            } catch (e: Exception) {
+                importError = e.message ?: "无法读取导入文件"
+            }
         }
     }
 
     if (showImportDialog) {
         ImportDialog(
-            sessions = pendingImport?.sessions ?: emptyList(),
-            bodyData = pendingImport?.bodyData,
+            bundle = pendingImport ?: BackupBundle(),
             error = importError,
             busy = importing,
             mode = importMode,
@@ -274,10 +376,15 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
             onDateChange = { importDate = it },
             onDismiss = { if (!importing) { showImportDialog = false; pendingImport = null } },
             onImport = {
+                val bundle = pendingImport ?: return@ImportDialog
                 val mode = if (importMode is ImportMode.ALL) ImportMode.ALL else ImportMode.DATE(importDate)
-                val dup = viewModel.importPreview(pendingImport?.sessions ?: emptyList(), mode, pendingImport?.bodyData)
-                if (dup > 0) { showImportDialog = false; showDupDialog = true }
-                else startImport(false)
+                val dup = viewModel.importPreview(bundle, mode)
+                if (dup > 0) {
+                    showImportDialog = false
+                    showDupDialog = true
+                } else {
+                    startImport(false)
+                }
             },
         )
     }
@@ -286,7 +393,12 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { if (!importing) { showDupDialog = false; pendingImport = null } },
             title = { Text("检测到重复") },
-            text = { Column { Text("已有日期：训练记录可合并，身体数据可覆盖当天整份记录。也可跳过重复。"); importError?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+            text = {
+                Column {
+                    Text("已有日期或记录：训练记录可合并，身体数据与食物分析可覆盖，也可跳过重复。")
+                    importError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
             confirmButton = {
                 TextButton(enabled = !importing, onClick = { startImport(true) }) { Text("合并/覆盖") }
             },
@@ -295,12 +407,21 @@ internal fun SyncPage(viewModel: GymViewModel, onBack: () -> Unit) {
             },
         )
     }
+
+    return BackupImportController(
+        launchPicker = { filePicker.launch(arrayOf("application/json", "*/*")) },
+        error = importError,
+    )
+}
+
+private fun backupFileName(ext: String): String {
+    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+    return "gymstatistics_$stamp.$ext"
 }
 
 @Composable
 private fun ImportDialog(
-    sessions: List<SessionRecord>,
-    bodyData: BodyData?,
+    bundle: BackupBundle,
     error: String?,
     busy: Boolean,
     mode: ImportMode,
@@ -310,13 +431,22 @@ private fun ImportDialog(
     onDismiss: () -> Unit,
     onImport: () -> Unit,
 ) {
-    val dates = (sessions.map { it.date } + bodyData?.records.orEmpty().map { it.date }).distinct()
+    val dates = (bundle.sessions.map { it.date } + bundle.bodyData?.records.orEmpty().map { it.date }).distinct()
+    val summaryParts = buildList {
+        add("${dates.size} 个日期")
+        add("${bundle.sessions.size} 条训练记录")
+        add("${bundle.bodyData?.records?.size ?: 0} 天身体数据")
+        val foodCount = bundle.foodAnalyses?.size ?: 0
+        if (foodCount > 0) add("$foodCount 条食物分析")
+        val favCount = bundle.nutritionFavorites?.size ?: 0
+        if (favCount > 0) add("$favCount 项营养收藏")
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入数据") },
         text = {
             Column {
-                Text("文件含 ${dates.size} 个日期 / ${sessions.size} 条训练记录 / ${bodyData?.records?.size ?: 0} 天身体数据", fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
+                Text("文件含 ${summaryParts.joinToString(" / ")}", fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -348,18 +478,4 @@ private fun ImportDialog(
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } },
     )
-}
-
-private data class ImportBundle(
-    val sessions: List<SessionRecord> = emptyList(),
-    val trainingPlan: TrainingPlan? = null,
-    val bodyData: BodyData? = null,
-)
-
-/** Parse an exported JSON (WorkoutData or SyncPayload) into sessions and an optional plan. */
-private fun parseImportData(json: String): ImportBundle {
-    require(json.isNotBlank()) { "文件为空或无法读取" }
-    val data = AppJson.json.decodeFromString(WorkoutData.serializer(), json)
-    data.bodyData?.let(::validateBodyData)
-    return ImportBundle(data.sessions, data.trainingPlan, data.bodyData)
 }

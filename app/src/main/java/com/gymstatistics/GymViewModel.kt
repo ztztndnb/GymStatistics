@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import com.gymstatistics.ai.DeepSeekFoodAnalyzer
 import com.gymstatistics.ai.formatNetworkErrorMessage
 import com.gymstatistics.data.AiSettingsRepository
+import com.gymstatistics.data.BackupBundle
+import com.gymstatistics.data.BackupExtras
 import com.gymstatistics.data.BodyData
 import com.gymstatistics.data.BodyMetric
 import com.gymstatistics.data.DEFAULT_AI_ENDPOINT
@@ -22,6 +24,7 @@ import com.gymstatistics.data.FoodAnalysisRepository
 import com.gymstatistics.data.ImportMode
 import com.gymstatistics.data.ImportResult
 import com.gymstatistics.data.MuscleSelection
+import com.gymstatistics.data.NutritionFavoritesRepository
 import com.gymstatistics.data.PlannedExercise
 import com.gymstatistics.data.SessionRecord
 import com.gymstatistics.data.TrainingPlan
@@ -30,9 +33,16 @@ import com.gymstatistics.data.WorkoutData
 import com.gymstatistics.data.WorkoutMode
 import com.gymstatistics.data.WorkoutPreferencesRepository
 import com.gymstatistics.data.WorkoutRepository
+import com.gymstatistics.data.buildWorkoutsCsv
 import com.gymstatistics.data.completedPlanExerciseIds
+import com.gymstatistics.data.countDuplicateFoodAnalyses
+import com.gymstatistics.data.encodeBackupJson
 import com.gymstatistics.data.exerciseRecordForPlan
 import com.gymstatistics.data.importBodyData
+import com.gymstatistics.data.mergeFoodAnalyses
+import com.gymstatistics.data.mergeNutritionFavorites
+import com.gymstatistics.data.mergeSuppressedFatigue
+import com.gymstatistics.data.normalizeActionName
 import com.gymstatistics.data.normalizeWorkoutIds
 import com.gymstatistics.data.planDayIndex
 import com.gymstatistics.data.rebaseWorkoutChanges
@@ -47,6 +57,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.net.NetworkInterface
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -92,6 +105,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = WorkoutRepository(app)
     private val foodRepo = FoodAnalysisRepository(app)
+    private val nutritionFavoritesRepo = NutritionFavoritesRepository(app)
     private val imageStore = FoodAnalysisImageStore(app)
     private val aiSettings = AiSettingsRepository(app)
     private val workoutPrefs = WorkoutPreferencesRepository(app)
@@ -415,6 +429,49 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         message = "已更新 $name 的锻炼肌群"
     }
 
+    /** Rename an action or merge it into an existing action across sessions, plan, muscles, and fatigue settings. */
+    fun renameOrMergeAction(fromName: String, toName: String): String? {
+        val target = normalizeActionName(toName)
+        if (target.isBlank()) {
+            message = "请输入新的动作名称"
+            return null
+        }
+        val result = com.gymstatistics.data.renameOrMergeAction(workoutData, fromName, target)
+        if (!result.changed) {
+            return if (fromName == result.targetName) result.targetName else null
+        }
+        persist(result.data)
+        message = if (result.mergedIntoExisting) {
+            "已将「$fromName」合并到「${result.targetName}」（更新 ${result.affectedExerciseCount} 条记录）"
+        } else {
+            "已将「$fromName」重命名为「${result.targetName}」（更新 ${result.affectedExerciseCount} 条记录）"
+        }
+        return result.targetName
+    }
+
+    fun showMessage(text: String) {
+        message = text
+    }
+
+    suspend fun exportBackupJson(): String {
+        initialLoad.join()
+        val favorites = runCatching { nutritionFavoritesRepo.load() }.getOrDefault(emptySet())
+        val exportedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
+        return encodeBackupJson(
+            data = workoutData,
+            extras = BackupExtras(
+                nutritionFavorites = favorites,
+                foodAnalyses = foodState.foodAnalyses,
+            ),
+            exportedAt = exportedAt,
+        )
+    }
+
+    suspend fun exportWorkoutsCsv(): String {
+        initialLoad.join()
+        return "\uFEFF" + buildWorkoutsCsv(workoutData)
+    }
+
     /** Delete a single action (by id) from the day's session; drop the session if empty. */
     fun deleteExercise(date: String, exerciseId: String) {
         val current = workoutData
@@ -571,6 +628,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         overwriteDuplicates: Boolean,
         trainingPlan: TrainingPlan? = null,
         bodyData: BodyData? = null,
+        suppressedFatigue: Set<String>? = null,
     ): Pair<WorkoutData, ImportResult> {
         val bodyImport = importBodyData(current.bodyData ?: BodyData(), bodyData, mode, overwriteDuplicates)
         val sessions = current.sessions.toMutableList()
@@ -609,6 +667,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         }
         val newData = current.copy(
             sessions = sessions,
+            suppressedFatigue = mergeSuppressedFatigue(current.suppressedFatigue, suppressedFatigue, mode),
             trainingPlan = if (mode is ImportMode.ALL && trainingPlan != null) trainingPlan else current.trainingPlan,
             bodyData = if (bodyData == null) current.bodyData else bodyImport.data,
         )
@@ -617,31 +676,74 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** File UI and HTTP callers wait for the atomic save before reporting success. */
-    suspend fun importBackup(incoming: List<SessionRecord>, mode: ImportMode, overwrite: Boolean, plan: TrainingPlan?, body: BodyData?): ImportResult =
-        withContext(Dispatchers.Main.immediate) {
-            suspendCoroutine { continuation ->
-                var counts = ImportResult()
-                enqueueWrite(change = { current ->
-                    val merged = mergeImport(current, incoming, mode, overwrite, plan, body)
-                    counts = merged.second
-                    merged.first
-                }, optimistic = false, completed = { error ->
-                    if (error == null) {
-                        message = "已导入:新增 ${counts.added} 条,重复 ${counts.duplicates} 条(跳过 ${counts.skipped}/合并或覆盖 ${counts.overwritten})"
-                        continuation.resume(counts)
-                    } else continuation.resumeWithException(error)
-                })
+    suspend fun importBackup(
+        bundle: BackupBundle,
+        mode: ImportMode,
+        overwrite: Boolean,
+    ): ImportResult = withContext(Dispatchers.Main.immediate) {
+        val workoutCounts = suspendCoroutine<ImportResult> { continuation ->
+            var counts = ImportResult()
+            enqueueWrite(change = { current ->
+                val merged = mergeImport(
+                    current = current,
+                    incoming = bundle.sessions,
+                    mode = mode,
+                    overwriteDuplicates = overwrite,
+                    trainingPlan = if (mode is ImportMode.ALL) bundle.trainingPlan else null,
+                    bodyData = bundle.bodyData,
+                    suppressedFatigue = bundle.suppressedFatigue,
+                )
+                counts = merged.second
+                merged.first
+            }, optimistic = false, completed = { error ->
+                if (error == null) continuation.resume(counts)
+                else continuation.resumeWithException(error)
+            })
+        }
+
+        val foodOutcome = mergeFoodAnalyses(foodState.foodAnalyses, bundle.foodAnalyses, mode, overwrite)
+        if (bundle.foodAnalyses != null && foodOutcome.records != foodState.foodAnalyses) {
+            foodRepo.saveAll(foodOutcome.records)
+            foodState = foodState.copy(foodAnalyses = foodOutcome.records)
+        }
+
+        if (mode is ImportMode.ALL && bundle.nutritionFavorites != null) {
+            val currentFavs = runCatching { nutritionFavoritesRepo.load() }.getOrDefault(emptySet())
+            val mergedFavs = mergeNutritionFavorites(currentFavs, bundle.nutritionFavorites, mode)
+            if (mergedFavs != currentFavs) {
+                nutritionFavoritesRepo.save(mergedFavs)
             }
         }
 
-    /** Number of incoming dates that already exist on the phone (drives the duplicate prompt). */
-    fun importPreview(incoming: List<SessionRecord>, mode: ImportMode, bodyData: BodyData? = null): Int {
-        val incomingDates = incoming.filter { sessionMatchesMode(it, mode) }.map { it.date }.toSet()
-        val existing = workoutData.sessions.map { it.date }.toSet()
-        val bodyDates = bodyData?.records.orEmpty().filter { mode is ImportMode.ALL || it.date == (mode as ImportMode.DATE).date }.map { it.date }.toSet()
-        val existingBody = workoutData.bodyData?.records.orEmpty().map { it.date }.toSet()
-        return incomingDates.count { it in existing } + bodyDates.count { it in existingBody }
+        val totalCounts = ImportResult(
+            added = workoutCounts.added + foodOutcome.counts.added,
+            duplicates = workoutCounts.duplicates + foodOutcome.counts.duplicates,
+            skipped = workoutCounts.skipped + foodOutcome.counts.skipped,
+            overwritten = workoutCounts.overwritten + foodOutcome.counts.overwritten,
+        )
+        message = "已导入:新增 ${totalCounts.added} 条,重复 ${totalCounts.duplicates} 条(跳过 ${totalCounts.skipped}/合并或覆盖 ${totalCounts.overwritten})"
+        totalCounts
     }
+
+    suspend fun importBackup(incoming: List<SessionRecord>, mode: ImportMode, overwrite: Boolean, plan: TrainingPlan?, body: BodyData?): ImportResult =
+        importBackup(
+            bundle = BackupBundle(sessions = incoming, trainingPlan = plan, bodyData = body),
+            mode = mode,
+            overwrite = overwrite,
+        )
+
+    /** Number of incoming dates/items that already exist on the phone (drives the duplicate prompt). */
+    fun importPreview(bundle: BackupBundle, mode: ImportMode): Int {
+        val incomingDates = bundle.sessions.filter { sessionMatchesMode(it, mode) }.map { it.date }.toSet()
+        val existing = workoutData.sessions.map { it.date }.toSet()
+        val bodyDates = bundle.bodyData?.records.orEmpty().filter { mode is ImportMode.ALL || it.date == (mode as ImportMode.DATE).date }.map { it.date }.toSet()
+        val existingBody = workoutData.bodyData?.records.orEmpty().map { it.date }.toSet()
+        val foodDups = countDuplicateFoodAnalyses(foodState.foodAnalyses, bundle.foodAnalyses, mode)
+        return incomingDates.count { it in existing } + bodyDates.count { it in existingBody } + foodDups
+    }
+
+    fun importPreview(incoming: List<SessionRecord>, mode: ImportMode, bodyData: BodyData? = null): Int =
+        importPreview(BackupBundle(sessions = incoming, bodyData = bodyData), mode)
 
     private fun sessionMatchesMode(s: SessionRecord, mode: ImportMode): Boolean =
         when (mode) {
@@ -661,10 +763,19 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                                 context = getApplication(),
                                 port = SYNC_PORT,
                                 dataProvider = { workoutData },
-                                importHandler = { incoming, mode, overwrite, trainingPlan, body ->
-                                    runBlocking { importBackup(incoming, mode, overwrite, trainingPlan, body) }
+                                importHandler = { bundle, mode, overwrite ->
+                                    runBlocking { importBackup(bundle, mode, overwrite) }
                                 },
                                 authToken = token,
+                                extrasProvider = {
+                                    val favorites = runBlocking {
+                                        runCatching { nutritionFavoritesRepo.load() }.getOrDefault(emptySet())
+                                    }
+                                    BackupExtras(
+                                        nutritionFavorites = favorites,
+                                        foodAnalyses = foodState.foodAnalyses,
+                                    )
+                                },
                             )
                             s.start(500, false)
                             s

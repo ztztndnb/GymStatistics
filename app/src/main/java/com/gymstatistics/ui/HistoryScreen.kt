@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +44,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -69,15 +72,20 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gymstatistics.data.ActionPersonalRecords
 import com.gymstatistics.data.ActionRecord
 import com.gymstatistics.data.ActionRecordSort
 import com.gymstatistics.data.ActionSummary
 import com.gymstatistics.data.ChartSeries
 import com.gymstatistics.data.MuscleSelection
+import com.gymstatistics.data.PrRecord
 import com.gymstatistics.data.WorkoutData
 import com.gymstatistics.data.actionComparator
 import com.gymstatistics.data.buildActions
+import com.gymstatistics.data.computeActionPrs
 import com.gymstatistics.data.fatigueWarningsFor
+import com.gymstatistics.data.formatPrNumber
+import com.gymstatistics.data.normalizeActionName
 import java.text.Normalizer
 import java.time.LocalDate
 import kotlin.math.floor
@@ -94,12 +102,14 @@ internal fun HistoryScreen(
     onOpenStatistics: (String) -> Unit,
     onSetFatigueSuppressed: (String, Boolean) -> Unit,
     onEditMuscles: (String, List<MuscleSelection>) -> Unit,
+    onRenameOrMergeAction: (String, String) -> String?,
     onBack: () -> Unit,
     onPickFill: (name: String, record: ActionRecord) -> Unit,
 ) {
     val actions = remember(data) { buildActions(data.sessions) }
     var searchQuery by remember { mutableStateOf("") }
     var editingMusclesFor by remember { mutableStateOf<String?>(null) }
+    var renamingAction by remember { mutableStateOf<String?>(null) }
     val filteredActions = actions.filter { actionMatchesQuery(it.name, searchQuery, it.muscles) }
     val selected = actions.firstOrNull { it.name == selectedName }
     val editingAction = actions.firstOrNull { it.name == editingMusclesFor }
@@ -115,6 +125,13 @@ internal fun HistoryScreen(
                     if (selected != null) {
                         IconButton(onClick = { onSelectedNameChange(null) }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    }
+                },
+                actions = {
+                    if (selected != null) {
+                        TextButton(onClick = { renamingAction = selected.name }) {
+                            Text("重命名/合并")
                         }
                     }
                 },
@@ -223,6 +240,11 @@ internal fun HistoryScreen(
                         }
                     }
 
+                    val prs = remember(act.records) { computeActionPrs(act.records) }
+                    if (prs.hasAny) {
+                        ActionPersonalRecordsCard(prs)
+                    }
+
                     TextButton(
                         onClick = { onOpenStatistics(act.name) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
@@ -280,6 +302,134 @@ internal fun HistoryScreen(
             },
         )
     }
+
+    renamingAction?.let { sourceName ->
+        RenameOrMergeActionDialog(
+            sourceName = sourceName,
+            otherActionNames = actions.map { it.name }.filter { it != sourceName },
+            onDismiss = { renamingAction = null },
+            onConfirm = { targetName ->
+                val resolved = onRenameOrMergeAction(sourceName, targetName)
+                if (resolved != null) {
+                    renamingAction = null
+                    onSelectedNameChange(resolved)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ActionPersonalRecordsCard(prs: ActionPersonalRecords) {
+    val cards = buildList<Pair<String, PrRecord>> {
+        prs.maxWeight?.let { add((if (it.unit == "kg") "最高重量" else "最高数值") to it) }
+        prs.maxVolume?.let { add("最高容量" to it) }
+        prs.maxTotalCount?.let { add("最高总次数" to it) }
+        prs.estimated1RmKg?.let { add("估算 1RM" to it) }
+    }
+    if (cards.isEmpty()) return
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("个人最佳记录 (PR)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text("重量统一换算为 kg", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            }
+            cards.chunked(2).forEach { rowItems ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowItems.forEach { (label, pr) ->
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "${formatPrNumber(pr.value)}${if (pr.unit.isNotEmpty()) " ${pr.unit}" else ""}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "${pr.date}${if (pr.detail.isNotBlank()) " · ${pr.detail}" else ""}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenameOrMergeActionDialog(
+    sourceName: String,
+    otherActionNames: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var input by remember(sourceName) { mutableStateOf(sourceName) }
+    val normalized = normalizeActionName(input)
+    val isMerge = normalized.isNotBlank() && normalized != sourceName && normalized in otherActionNames
+    val canConfirm = normalized.isNotBlank() && normalized != sourceName
+    val suggestions = remember(otherActionNames, input) {
+        if (input.isBlank() || input == sourceName) otherActionNames.take(20)
+        else otherActionNames.filter { actionMatchesQuery(it, input) }.take(20)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("重命名或合并动作") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("当前动作：$sourceName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("新名称或目标动作") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    if (isMerge) "目标动作「$normalized」已存在，确认后将合并两者的全部历史记录与肌群，并同步更新训练计划。"
+                    else "输入新名称可重命名；点击下方已有动作可将其合并，避免记录分散。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isMerge) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (suggestions.isNotEmpty()) {
+                    Text("合并到已有动作：", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
+                        items(suggestions, key = { it }) { candidate ->
+                            TextButton(
+                                onClick = { input = candidate },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(candidate, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = canConfirm, onClick = { onConfirm(normalized) }) {
+                Text(if (isMerge) "确认合并" else "确认重命名")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

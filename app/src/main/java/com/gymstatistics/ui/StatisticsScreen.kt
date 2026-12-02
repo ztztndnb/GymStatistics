@@ -400,6 +400,31 @@ private fun ExerciseProgressCard(statistics: WorkoutStatistics, requestedAction:
                 }
                 Text("${points.size} 个训练日，最近记录 ${points.last().date}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            val prs = remember(statistics, action) {
+                computeExercisePrs(
+                    statistics.days.flatMap { day ->
+                        day.exercises.filter { it.name == action }.map { day.date.toString() to it }
+                    },
+                )
+            }
+            if (prs.hasAny) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("历史最佳 (PR)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        val summaryParts = buildList {
+                            prs.maxWeight?.let { add("最高${if (it.unit == "kg") "重量" else "数值"} ${formatPrNumber(it.value)}${it.unit} (${it.date})") }
+                            prs.maxVolume?.let { add("最高容量 ${formatPrNumber(it.value)}${it.unit} (${it.date})") }
+                            prs.estimated1RmKg?.let { add("估算1RM ${formatPrNumber(it.value)}kg") }
+                            if (isEmpty()) prs.maxTotalCount?.let { add("最高总次数 ${formatPrNumber(it.value)}个 (${it.date})") }
+                        }
+                        Text(summaryParts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             if (metric == ProgressMetric.COEFFICIENT) Text("重量系数 = 数值 × 个数 × 组数；自定义单位仍按原单位计算，不等同于最大力量。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

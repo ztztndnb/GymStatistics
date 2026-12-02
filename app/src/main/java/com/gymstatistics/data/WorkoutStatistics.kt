@@ -78,13 +78,13 @@ private fun workloads(records: List<Pair<List<MuscleSelection>, Long>>): List<Mu
         .groupBy { it.first.id }.values.map { rows -> MuscleWorkload(rows.first().first, rows.sumOf { it.second }) }
         .filter { it.sets > 0 }.sortedWith(compareByDescending<MuscleWorkload> { it.sets }.thenBy { it.muscle.name })
 
-private fun kilogramsPerUnit(unit: String): Double? = when (unit.trim().lowercase()) {
+internal fun kilogramsPerUnit(unit: String): Double? = when (unit.trim().lowercase()) {
     "kg", "千克", "公斤" -> 1.0
     "磅", "lb", "lbs" -> 0.45359237
     else -> null
 }
 
-private fun progressUnit(unit: String): String = if (kilogramsPerUnit(unit) != null) "kg" else unit.trim()
+internal fun progressUnit(unit: String): String = if (kilogramsPerUnit(unit) != null) "kg" else unit.trim()
 
 private fun metricValue(record: ExerciseRecord, metric: ProgressMetric): Double? {
     val value = record.data?.takeIf { it.isFinite() && it >= 0 }
