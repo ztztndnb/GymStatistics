@@ -52,3 +52,18 @@ test("workout entry uses ModalBottomSheet with remembered unit chips and clearab
   assert.match(prefs, /fun setLastUnit\(unit: String\)/);
   assert.match(vm, /var lastWorkoutUnit by mutableStateOf\(workoutPrefs\.getLastUnit\(\)\)/);
 });
+
+test("statistics and body line charts support tap and horizontal drag point inspection", () => {
+  const chart = read("app/src/main/java/com/gymstatistics/ui/InteractiveLineChart.kt");
+  const stats = read("app/src/main/java/com/gymstatistics/ui/StatisticsScreen.kt");
+  const body = read("app/src/main/java/com/gymstatistics/ui/BodyMeasurementsComponents.kt");
+
+  assert.match(chart, /fun chartPointXPositions\(/);
+  assert.match(chart, /fun nearestChartPointIndex\(/);
+  assert.match(chart, /detectTapGestures/);
+  assert.match(chart, /detectHorizontalDragGestures/);
+  assert.match(chart, /Brush\.verticalGradient\(/);
+  assert.match(chart, /点击或拖动查看数值/);
+  assert.match(stats, /InteractiveLineChart\(/);
+  assert.match(body, /InteractiveLineChart\(/);
+});

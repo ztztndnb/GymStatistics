@@ -1,6 +1,5 @@
 package com.gymstatistics.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -9,11 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -104,39 +98,19 @@ internal fun BodyChangesCard(body: BodyData?, today: LocalDate, showDivider: Boo
 
 @Composable
 private fun BodyTrendChart(points: List<BodyPoint>, unit: String) {
-    if (points.isEmpty()) {
-        Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) { Text("这段时间没有身体测量记录") }
-        return
-    }
-    val min = points.minOf { it.value }
-    val max = points.maxOf { it.value }
-    val color = MaterialTheme.colorScheme.primary
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val axisLineHeight = MaterialTheme.typography.labelSmall.lineHeight
-    Text("${bodyNumber(min)} – ${bodyNumber(max)} $unit", style = MaterialTheme.typography.labelSmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChartYAxis(min, max, 150.dp)
-        Canvas(Modifier.weight(1f).height(150.dp).semantics { contentDescription = "${points.size}个测量日，最低${bodyNumber(min)}，最高${bodyNumber(max)} $unit" }) {
-            val inset = axisLineHeight.toPx() / 2
-            val width = (size.width - inset * 2).coerceAtLeast(1f)
-            val height = (size.height - inset * 2).coerceAtLeast(1f)
-            chartAxisValues(min, max).forEachIndexed { index, _ ->
-                val y = inset + height * if (max == min) .5f else index / 3f
-                drawLine(grid, Offset(inset, y), Offset(size.width - inset, y), 1.dp.toPx())
-            }
-            val first = points.first().date.toEpochDay()
-            val days = (points.last().date.toEpochDay() - first).coerceAtLeast(1)
-            val locations = points.map {
-                Offset(if (points.size == 1) size.width / 2 else inset + width * ((it.date.toEpochDay() - first).toDouble() / days).toFloat(),
-                    inset + height * if (max == min) .5f else ((max - it.value) / (max - min)).toFloat())
-            }
-            val path = Path().apply { locations.forEachIndexed { index, point -> if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y) } }
-            drawPath(path, color, style = Stroke(2.dp.toPx()))
-            locations.forEach { drawCircle(color, 3.dp.toPx(), it) }
-        }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(points.first().date.toString(), style = MaterialTheme.typography.labelSmall)
-        if (points.size > 1) Text(points.last().date.toString(), style = MaterialTheme.typography.labelSmall)
-    }
+    val chartPoints = remember(points) { points.map { ChartPoint(it.date, it.value) } }
+    val min = points.minOfOrNull { it.value } ?: 0.0
+    val max = points.maxOfOrNull { it.value } ?: 0.0
+    InteractiveLineChart(
+        points = chartPoints,
+        unit = unit,
+        headerLabel = "${bodyNumber(min)} – ${bodyNumber(max)} $unit",
+        emptyText = "这段时间没有身体测量记录",
+        chartHeight = 150.dp,
+        emptyHeight = 140.dp,
+        contentDescriptionText = "${points.size}个测量日，最低${bodyNumber(min)}，最高${bodyNumber(max)} $unit",
+        formatValue = ::bodyNumber,
+        formatYAxis = ::chartAxisNumber,
+        formatXAxisDate = { it.toString() },
+    )
 }

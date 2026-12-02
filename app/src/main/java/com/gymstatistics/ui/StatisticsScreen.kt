@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,10 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -87,7 +84,7 @@ internal fun StatisticsScreen(
             item(key = "activity") { TrainingActivityCard(statistics, onOpenDate) }
             item(key = "muscles") { MuscleDistributionCard(statistics) }
             item(key = "plan") { WeeklyPlanCard(statistics, data.trainingPlan) }
-            item(key = "progress") { ExerciseProgressCard(statistics, requestedAction) }
+            item(key = "progress") { ExerciseProgressCard(statistics, requestedAction, onOpenDate) }
             item(key = "body") { BodyChangesCard(data.bodyData, today, showDivider = true) }
             item(key = "recent") { RecentTrainingCard(statistics.days.take(6), onOpenDate) }
             item(key = "rules") {
@@ -357,7 +354,11 @@ private fun WeeklyPlanCard(statistics: WorkoutStatistics, plan: TrainingPlan?) {
 }
 
 @Composable
-private fun ExerciseProgressCard(statistics: WorkoutStatistics, requestedAction: String?) {
+private fun ExerciseProgressCard(
+    statistics: WorkoutStatistics,
+    requestedAction: String?,
+    onOpenDate: (LocalDate) -> Unit,
+) {
     val actions = remember(statistics) { statistics.days.flatMap { it.exercises }.map { it.name }.distinct().sorted() }
     var chosenAction by rememberSaveable(requestedAction) { mutableStateOf(requestedAction) }
     var chosenUnit by rememberSaveable(requestedAction) { mutableStateOf<String?>(null) }
@@ -391,7 +392,7 @@ private fun ExerciseProgressCard(statistics: WorkoutStatistics, requestedAction:
             StatisticsOptions(listOf("1个月", "3个月", "1年", "全部"), rangeIndex) { rangeIndex = it }
             AnimatedContent(targetState = Triple(action, unit, metric), label = "progress-metric") { target ->
                 val targetPoints = remember(statistics, target, from) { statistics.progress(target.first, target.second, target.third, from) }
-                StatisticsLineChart(targetPoints, metricUnit)
+                StatisticsLineChart(targetPoints, metricUnit, onOpenDate)
             }
             if (points.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -449,47 +450,27 @@ private fun ExerciseProgressCard(statistics: WorkoutStatistics, requestedAction:
 }
 
 @Composable
-private fun StatisticsLineChart(points: List<ProgressPoint>, unit: String) {
-    if (points.isEmpty()) {
-        Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) { Text("这段时间没有该指标的有效记录", style = MaterialTheme.typography.bodyMedium) }
-        return
-    }
-    val max = points.maxOf { it.value }
-    val min = points.minOf { it.value }
-    val span = (max - min).takeIf { it > 0 } ?: max.coerceAtLeast(1.0)
-    val chartColor = MaterialTheme.colorScheme.primary
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val axisLineHeight = MaterialTheme.typography.labelSmall.lineHeight
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChartYAxis(min, max, 160.dp, ::statisticsNumber)
-            Canvas(Modifier.weight(1f).height(160.dp).semantics { contentDescription = "${points.size}个训练日，最低${statisticsNumber(min)}，最高${statisticsNumber(max)} $unit" }) {
-                val inset = axisLineHeight.toPx() / 2
-                val width = (size.width - inset * 2).coerceAtLeast(1f)
-                val height = size.height - inset * 2
-                chartAxisValues(min, max).forEachIndexed { index, _ ->
-                    val y = inset + height * if (max == min) .5f else index / 3f
-                    drawLine(gridColor, Offset(inset, y), Offset(size.width - inset, y), 1.dp.toPx())
-                }
-                val first = points.first().date.toEpochDay()
-                val daySpan = (points.last().date.toEpochDay() - first).coerceAtLeast(1)
-                val locations = points.map { point ->
-                    Offset(
-                        if (points.size == 1) size.width / 2 else inset + width * ((point.date.toEpochDay() - first).toDouble() / daySpan).toFloat(),
-                        inset + height * (if (max == min) .5f else ((max - point.value) / span).toFloat()),
-                    )
-                }
-                val path = Path().apply { locations.forEachIndexed { index, point -> if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y) } }
-                drawPath(path, chartColor, style = Stroke(width = 2.dp.toPx()))
-                locations.forEach { drawCircle(chartColor, 3.dp.toPx(), it) }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(shortStatisticsDate(points.first().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (points.size > 1) Text(shortStatisticsDate(points.last().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+private fun StatisticsLineChart(
+    points: List<ProgressPoint>,
+    unit: String,
+    onOpenDate: (LocalDate) -> Unit,
+) {
+    val chartPoints = remember(points) { points.map { ChartPoint(it.date, it.value) } }
+    val min = points.minOfOrNull { it.value } ?: 0.0
+    val max = points.maxOfOrNull { it.value } ?: 0.0
+    InteractiveLineChart(
+        points = chartPoints,
+        unit = unit,
+        headerLabel = unit,
+        emptyText = "这段时间没有该指标的有效记录",
+        chartHeight = 160.dp,
+        emptyHeight = 150.dp,
+        contentDescriptionText = "${points.size}个训练日，最低${statisticsNumber(min)}，最高${statisticsNumber(max)} $unit",
+        formatValue = ::statisticsNumber,
+        formatYAxis = ::statisticsNumber,
+        formatXAxisDate = ::shortStatisticsDate,
+        onOpenDate = onOpenDate,
+    )
 }
 
 @Composable
