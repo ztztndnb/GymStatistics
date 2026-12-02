@@ -6,38 +6,99 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.gymstatistics.data.AppJson
+import com.gymstatistics.data.DEFAULT_AI_ENDPOINT
+import com.gymstatistics.data.DEFAULT_AI_MODEL
 import com.gymstatistics.data.FoodAnalysisItem
 import com.gymstatistics.data.FoodAnalysisRecord
+import com.gymstatistics.data.applyExifOrientation
+import com.gymstatistics.data.normalizeAiModel
+import com.gymstatistics.data.normalizeChatCompletionsEndpoint
+import com.gymstatistics.data.readExifOrientation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
 import java.time.Instant
 import java.util.UUID
-import java.net.HttpURLConnection
-import java.net.URL
+import javax.net.ssl.SSLException
+
+private const val MAX_ERROR_DETAIL_LENGTH = 160
+
+internal fun extractApiErrorMessage(responseBody: String): String? {
+    val trimmed = responseBody.trim()
+    if (trimmed.isEmpty()) return null
+    val parsed = runCatching { AppJson.json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+    if (parsed != null) {
+        val nested = (parsed["error"] as? JsonObject)?.get("message") as? JsonPrimitive
+        val directError = parsed["error"] as? JsonPrimitive
+        val topMessage = parsed["message"] as? JsonPrimitive
+        val detail = nested?.contentOrNull
+            ?: directError?.contentOrNull
+            ?: topMessage?.contentOrNull
+        if (!detail.isNullOrBlank()) {
+            return detail.trim().replace(Regex("\\s+"), " ").take(MAX_ERROR_DETAIL_LENGTH)
+        }
+    }
+    if (trimmed.startsWith("<")) return null
+    return trimmed.replace(Regex("\\s+"), " ").take(MAX_ERROR_DETAIL_LENGTH)
+}
+
+internal fun formatHttpErrorMessage(statusCode: Int, responseBody: String): String {
+    val summary = when (statusCode) {
+        401 -> "API Key 无效或已过期（HTTP 401）"
+        402 -> "API 账户余额不足（HTTP 402）"
+        403 -> "无权访问该模型或接口（HTTP 403）"
+        404 -> "接口地址或模型名称不存在（HTTP 404）"
+        429 -> "请求过于频繁或触发限流，请稍后再试（HTTP 429）"
+        in 500..599 -> "AI 服务端暂时异常，请稍后重试（HTTP $statusCode）"
+        else -> "AI 请求失败（HTTP $statusCode）"
+    }
+    val detail = extractApiErrorMessage(responseBody)
+    return if (detail.isNullOrBlank()) summary else "$summary：$detail"
+}
+
+internal fun formatNetworkErrorMessage(error: Throwable): String = when (error) {
+    is SocketTimeoutException -> "请求超时，请检查网络或稍后重试"
+    is UnknownHostException -> "无法连接 AI 服务器，请检查网络或接口地址"
+    is SSLException -> "安全连接（HTTPS）失败，请检查接口地址与网络环境"
+    else -> error.message?.takeIf(String::isNotBlank) ?: "食物分析失败"
+}
 
 class DeepSeekFoodAnalyzer(private val context: Context) {
 
     companion object {
         const val MODEL = "deepseek-flash"
-        private const val ENDPOINT = "https://api.deepseek.com/chat/completions"
+        const val DEFAULT_ENDPOINT = DEFAULT_AI_ENDPOINT
         private const val MAX_IMAGE_SIDE = 1600
         private const val CONNECT_TIMEOUT_MS = 20_000
         private const val READ_TIMEOUT_MS = 90_000
     }
 
-    suspend fun analyze(uri: Uri, apiKey: String): FoodAnalysisRecord = withContext(Dispatchers.IO) {
+    suspend fun analyze(
+        uri: Uri,
+        apiKey: String,
+        endpoint: String = DEFAULT_ENDPOINT,
+        model: String = MODEL,
+    ): FoodAnalysisRecord = withContext(Dispatchers.IO) {
         require(apiKey.isNotBlank()) { "请先配置 DeepSeek API Key" }
+        val targetEndpoint = normalizeChatCompletionsEndpoint(endpoint)
+        val targetModel = normalizeAiModel(model)
         val dataUri = imageDataUri(uri)
         val request = buildJsonObject {
-            put("model", MODEL)
+            put("model", targetModel)
             put("temperature", 0.1)
             put("response_format", buildJsonObject { put("type", "json_object") })
             put("messages", buildJsonArray {
@@ -61,23 +122,30 @@ class DeepSeekFoodAnalyzer(private val context: Context) {
             })
         }
 
-        val responseText = post(request.toString(), apiKey)
-        val content = AppJson.json.parseToJsonElement(responseText).jsonObject
-            .getValue("choices").jsonArray.first()
-            .jsonObject.getValue("message").jsonObject
-            .getValue("content").jsonPrimitive.content
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
-        val result = AppJson.json.decodeFromString(FoodAnalysisRecord.serializer(), content)
-            .copy(id = UUID.randomUUID().toString(), createdAt = Instant.now().toString())
+        val responseText = post(targetEndpoint, request.toString(), apiKey)
+        val content = runCatching {
+            AppJson.json.parseToJsonElement(responseText).jsonObject
+                .getValue("choices").jsonArray.first()
+                .jsonObject.getValue("message").jsonObject
+                .getValue("content").jsonPrimitive.content
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        }.getOrElse {
+            throw IOException("模型返回格式异常，请确认该模型支持图片分析")
+        }
+        val result = runCatching {
+            AppJson.json.decodeFromString(FoodAnalysisRecord.serializer(), content)
+        }.getOrElse {
+            throw IOException("模型返回内容无法解析为营养分析结果，请稍后重试或更换支持 JSON 输出的多模态模型")
+        }.copy(id = UUID.randomUUID().toString(), createdAt = Instant.now().toString())
         validate(result)
         result
     }
 
-    private fun post(body: String, apiKey: String): String {
-        val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+    private fun post(endpoint: String, body: String, apiKey: String): String {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
@@ -88,12 +156,15 @@ class DeepSeekFoodAnalyzer(private val context: Context) {
         }
         return try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (connection.responseCode !in 200..299) {
-                throw IOException("DeepSeek 请求失败（HTTP ${connection.responseCode}）")
+            if (statusCode !in 200..299) {
+                throw IOException(formatHttpErrorMessage(statusCode, response))
             }
             response
+        } catch (e: IOException) {
+            throw IOException(formatNetworkErrorMessage(e), e)
         } finally {
             connection.disconnect()
         }
@@ -101,18 +172,20 @@ class DeepSeekFoodAnalyzer(private val context: Context) {
 
     private fun imageDataUri(uri: Uri): String {
         val resolver = context.contentResolver
+        val orientation = readExifOrientation(context, uri)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("无法读取图片")
         val sample = calculateSample(bounds.outWidth, bounds.outHeight)
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             ?: throw IOException("无法读取图片")
-        val scaled = scale(bitmap)
+        val upright = applyExifOrientation(decoded, orientation)
+        val scaled = scale(upright)
         val output = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)
-        if (scaled !== bitmap) scaled.recycle()
-        bitmap.recycle()
+        if (scaled !== upright) scaled.recycle()
+        upright.recycle()
         return "data:image/jpeg;base64,${Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)}"
     }
 

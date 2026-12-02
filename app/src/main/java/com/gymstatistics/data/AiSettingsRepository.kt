@@ -4,12 +4,40 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+internal const val DEFAULT_AI_ENDPOINT = "https://api.deepseek.com/chat/completions"
+internal const val DEFAULT_AI_MODEL = "deepseek-flash"
+
+internal fun normalizeChatCompletionsEndpoint(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return DEFAULT_AI_ENDPOINT
+    val uri = runCatching { URI(trimmed) }.getOrNull()
+        ?: throw IllegalArgumentException("接口地址格式无效")
+    if (!uri.scheme.equals("https", ignoreCase = true)) {
+        throw IllegalArgumentException("接口地址必须以 https:// 开头")
+    }
+    val host = uri.host?.takeIf(String::isNotBlank)
+        ?: throw IllegalArgumentException("接口地址格式无效")
+    val rawPath = (uri.rawPath ?: "").trimEnd('/')
+    val normalizedPath = when {
+        rawPath.isEmpty() -> "/chat/completions"
+        rawPath.endsWith("/chat/completions") -> rawPath
+        else -> "$rawPath/chat/completions"
+    }
+    val portPart = if (uri.port != -1) ":${uri.port}" else ""
+    val queryPart = uri.rawQuery?.takeIf(String::isNotBlank)?.let { "?$it" }.orEmpty()
+    return "https://$host$portPart$normalizedPath$queryPart"
+}
+
+internal fun normalizeAiModel(raw: String): String =
+    raw.trim().ifEmpty { DEFAULT_AI_MODEL }
 
 class AiSettingsRepository(context: Context) {
 
@@ -18,6 +46,8 @@ class AiSettingsRepository(context: Context) {
         private const val KEY_ALIAS = "gymstatistics_deepseek_key"
         private const val CIPHERTEXT = "api_key_ciphertext"
         private const val IV = "api_key_iv"
+        private const val ENDPOINT = "api_endpoint"
+        private const val MODEL = "api_model"
     }
 
     private val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -47,6 +77,25 @@ class AiSettingsRepository(context: Context) {
 
     fun clearApiKey() {
         preferences.edit().remove(CIPHERTEXT).remove(IV).apply()
+    }
+
+    fun getEndpoint(): String {
+        val stored = preferences.getString(ENDPOINT, null).orEmpty()
+        return runCatching { normalizeChatCompletionsEndpoint(stored) }.getOrDefault(DEFAULT_AI_ENDPOINT)
+    }
+
+    fun setEndpoint(value: String): String {
+        val normalized = normalizeChatCompletionsEndpoint(value)
+        preferences.edit().putString(ENDPOINT, normalized).apply()
+        return normalized
+    }
+
+    fun getModel(): String = normalizeAiModel(preferences.getString(MODEL, null).orEmpty())
+
+    fun setModel(value: String): String {
+        val normalized = normalizeAiModel(value)
+        preferences.edit().putString(MODEL, normalized).apply()
+        return normalized
     }
 
     private fun key(): SecretKey {

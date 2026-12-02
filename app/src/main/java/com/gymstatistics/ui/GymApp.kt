@@ -1608,7 +1608,8 @@ private fun SettingsPage(
     onBack: () -> Unit,
     onSync: () -> Unit,
 ) {
-    val keyConfigured = viewModel.uiState.deepSeekKeyConfigured
+    val state = viewModel.uiState
+    val keyConfigured = state.deepSeekKeyConfigured
     var showKeyDialog by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
@@ -1636,16 +1637,16 @@ private fun SettingsPage(
             Spacer(Modifier.height(10.dp))
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("DeepSeek API Key", fontWeight = FontWeight.SemiBold)
+                    Text("AI 接口与模型", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (keyConfigured) "已配置；可在这里或相机内修改" else "尚未配置",
+                        if (keyConfigured) "已配置 · 模型：${state.aiModel}" else "尚未配置 API Key · 默认模型：${state.aiModel}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = { showKeyDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (keyConfigured) "修改 API Key" else "配置 API Key")
+                        Text(if (keyConfigured) "修改 AI 配置" else "配置 API Key")
                     }
                 }
             }
@@ -1659,7 +1660,9 @@ private fun SettingsPage(
     if (showKeyDialog) {
         DeepSeekApiKeyDialog(
             configured = keyConfigured,
-            onSave = viewModel::setDeepSeekApiKey,
+            endpoint = state.aiEndpoint,
+            model = state.aiModel,
+            onSave = viewModel::saveAiSettings,
             onDelete = viewModel::clearDeepSeekApiKey,
             onDismiss = { showKeyDialog = false },
         )

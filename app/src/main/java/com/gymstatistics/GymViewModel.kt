@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gymstatistics.ai.DeepSeekFoodAnalyzer
+import com.gymstatistics.ai.formatNetworkErrorMessage
+import com.gymstatistics.data.DEFAULT_AI_ENDPOINT
+import com.gymstatistics.data.DEFAULT_AI_MODEL
 import com.gymstatistics.data.ExerciseRecord
 import com.gymstatistics.data.AiSettingsRepository
 import com.gymstatistics.data.FoodAnalysisRecord
@@ -56,6 +59,8 @@ data class UiState(
     val message: String? = null,
     val foodAnalyses: List<FoodAnalysisRecord> = emptyList(),
     val deepSeekKeyConfigured: Boolean = false,
+    val aiEndpoint: String = DEFAULT_AI_ENDPOINT,
+    val aiModel: String = DEFAULT_AI_MODEL,
     val foodAnalysisLoading: Boolean = false,
     val foodAnalysisResult: FoodAnalysisRecord? = null,
     val foodAnalysisError: String? = null,
@@ -107,6 +112,8 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                 message = corruptNotice ?: uiState.message,
                 foodAnalyses = foodRepo.load().sortedByDescending { it.createdAt },
                 deepSeekKeyConfigured = aiSettings.getApiKey() != null,
+                aiEndpoint = aiSettings.getEndpoint(),
+                aiModel = aiSettings.getModel(),
             )
             if (pendingWrites.isNotEmpty()) publishPendingWrites()
             if (autoSync) setSync(true)
@@ -374,13 +381,32 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDeepSeekApiKey(key: String) {
-        if (key.isBlank()) {
+        saveAiSettings(key, uiState.aiEndpoint, uiState.aiModel)
+    }
+
+    fun saveAiSettings(key: String, endpoint: String, model: String) {
+        val alreadyConfigured = aiSettings.getApiKey() != null
+        if (!alreadyConfigured && key.isBlank()) {
             uiState = uiState.copy(message = "API Key 不能为空")
             return
         }
-        runCatching { aiSettings.setApiKey(key) }
-            .onSuccess { uiState = uiState.copy(deepSeekKeyConfigured = true, message = "API Key 已保存") }
-            .onFailure { uiState = uiState.copy(message = "API Key 保存失败") }
+        runCatching {
+            val savedEndpoint = aiSettings.setEndpoint(endpoint)
+            val savedModel = aiSettings.setModel(model)
+            if (key.isNotBlank()) aiSettings.setApiKey(key)
+            savedEndpoint to savedModel
+        }
+            .onSuccess { (savedEndpoint, savedModel) ->
+                uiState = uiState.copy(
+                    deepSeekKeyConfigured = aiSettings.getApiKey() != null,
+                    aiEndpoint = savedEndpoint,
+                    aiModel = savedModel,
+                    message = "AI 配置已保存",
+                )
+            }
+            .onFailure { error ->
+                uiState = uiState.copy(message = error.message ?: "AI 配置保存失败")
+            }
     }
 
     fun clearDeepSeekApiKey() {
@@ -394,17 +420,20 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             uiState = uiState.copy(message = "请先配置 DeepSeek API Key")
             return
         }
+        val endpoint = aiSettings.getEndpoint()
+        val model = aiSettings.getModel()
         uiState = uiState.copy(foodAnalysisLoading = true, foodAnalysisError = null, foodAnalysisResult = null)
         viewModelScope.launch {
-            runCatching { foodAnalyzer.analyze(uri, key) }
+            runCatching { foodAnalyzer.analyze(uri, key, endpoint = endpoint, model = model) }
                 .onSuccess { result ->
                     uiState = uiState.copy(foodAnalysisLoading = false, foodAnalysisResult = result)
                 }
                 .onFailure { error ->
+                    val detail = formatNetworkErrorMessage(error)
                     uiState = uiState.copy(
                         foodAnalysisLoading = false,
-                        foodAnalysisError = error.message ?: "食物分析失败",
-                        message = error.message ?: "食物分析失败",
+                        foodAnalysisError = detail,
+                        message = detail,
                     )
                 }
         }

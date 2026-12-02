@@ -4,10 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import java.io.File
-import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 private const val MAX_FOOD_IMAGE_EDGE = 2048
 
@@ -30,15 +30,17 @@ class FoodAnalysisImageStore(private val context: Context) {
     suspend fun save(uri: Uri, recordId: String): String? = withContext(Dispatchers.IO) {
         val name = foodImageFileName(recordId)
         if (name.isBlank()) return@withContext null
+        val orientation = readExifOrientation(context, uri)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
-        val source = context.contentResolver.openInputStream(uri)?.use {
+        val decoded = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
                 inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
             })
         } ?: return@withContext null
+        val source = applyExifOrientation(decoded, orientation)
         val targetSize = scaledImageSize(source.width, source.height)
         val scaled = if (targetSize.width == source.width && targetSize.height == source.height) source else {
             Bitmap.createScaledBitmap(source, targetSize.width, targetSize.height, true)

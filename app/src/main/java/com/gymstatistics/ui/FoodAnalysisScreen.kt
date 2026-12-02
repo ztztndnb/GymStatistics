@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import com.gymstatistics.data.applyExifOrientation
+import com.gymstatistics.data.readExifOrientation
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -453,7 +455,9 @@ fun FoodAnalysisScreen(viewModel: GymViewModel, onBack: () -> Unit) {
     if (showKeyDialog) {
         DeepSeekApiKeyDialog(
             configured = state.deepSeekKeyConfigured,
-            onSave = viewModel::setDeepSeekApiKey,
+            endpoint = state.aiEndpoint,
+            model = state.aiModel,
+            onSave = viewModel::saveAiSettings,
             onDelete = viewModel::clearDeepSeekApiKey,
             onDismiss = { showKeyDialog = false },
         )
@@ -903,14 +907,16 @@ private fun historyImageFile(context: Context, record: FoodAnalysisRecord): File
 private fun decodeFoodImage(context: Context, uri: Uri?, file: File?): Bitmap? {
     if (file != null) return decodeFoodPhoto(file)
     if (uri == null) return null
+    val orientation = readExifOrientation(context, uri)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sampleSize = 1
     while (bounds.outWidth / sampleSize > 2048 || bounds.outHeight / sampleSize > 2048) sampleSize *= 2
-    return context.contentResolver.openInputStream(uri)?.use {
+    val decoded = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
-    }
+    } ?: return null
+    return applyExifOrientation(decoded, orientation)
 }
 
 @Composable

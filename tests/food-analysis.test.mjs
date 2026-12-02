@@ -327,11 +327,20 @@ test("settings shows API key save and error messages", () => {
   assert.match(settingsPage, /snackbarHost = \{ SnackbarHost\(snackbarHostState\) \}/);
 });
 
-test("release metadata is 1.5.9 with the requested APK name", () => {
+test("AI food analysis supports custom HTTPS endpoint/model, detailed errors, and EXIF orientation", () => {
+  assert.match(settingsSource, /normalizeChatCompletionsEndpoint/);
+  assert.match(settingsSource, /normalizeAiModel/);
+  assert.match(analyzerSource, /formatHttpErrorMessage/);
+  assert.match(analyzerSource, /applyExifOrientation/);
+  assert.match(imageStoreSource, /applyExifOrientation/);
+  assert.match(foodUiSource, /applyExifOrientation/);
+});
+
+test("release metadata is 1.5.10 with the requested APK name", () => {
   const buildSource = source("app/build.gradle.kts");
-  assert.match(buildSource, /versionCode = 83/);
-  assert.match(buildSource, /versionName = "1\.5\.9"/);
+  assert.match(buildSource, /versionCode = 84/);
+  assert.match(buildSource, /versionName = "1\.5\.10"/);
   assert.match(buildSource, /register\("copyReleaseApkWithVersion"\)/);
   assert.match(buildSource, /source\.copyTo\(target, overwrite = true\)/);
-  assert.match(readmeSource, /GymStatistics 1\.5\.9\.apk/);
+  assert.match(readmeSource, /GymStatistics 1\.5\.10\.apk/);
 });
