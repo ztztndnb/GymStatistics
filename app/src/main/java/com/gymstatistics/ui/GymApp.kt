@@ -46,8 +46,9 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -235,10 +236,12 @@ fun GymApp(viewModel: GymViewModel) {
                                     visibleWeekStart = weekNavigation.visibleWeekStart,
                                     onOpenCalendar = { showCalendar = true },
                                 )
+                                val trainedDates = remember(workoutData.sessions) { trainedDateKeys(workoutData.sessions) }
                                 WeekDayBar(
                                     selectedDate = selectedDate,
                                     visibleWeekStart = weekNavigation.visibleWeekStart,
                                     revision = weekNavigation.revision,
+                                    trainedDates = trainedDates,
                                     onSelect = { weekNavigation = weekNavigation.select(it) },
                                     onPage = { revision, direction ->
                                         weekNavigation = weekNavigation.pageIfRevision(revision, direction)
@@ -344,15 +347,19 @@ fun GymApp(viewModel: GymViewModel) {
                                         )
                                     }
                                 }
-                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                    Button(
+                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                    FilledTonalButton(
                                         shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
                                         onClick = openRecord,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                                     ) {
                                         Icon(Icons.Filled.Add, contentDescription = null)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("记录动作")
+                                        Text("记录动作", fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }

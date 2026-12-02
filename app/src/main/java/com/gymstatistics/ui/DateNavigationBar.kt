@@ -102,6 +102,7 @@ internal fun WeekDayBar(
     selectedDate: LocalDate,
     visibleWeekStart: LocalDate,
     revision: Long,
+    trainedDates: Set<String> = emptySet(),
     onSelect: (LocalDate) -> Unit,
     onPage: (Long, Int) -> Unit,
 ) {
@@ -120,7 +121,7 @@ internal fun WeekDayBar(
         }
         onSelect(date)
     }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clipToBounds()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clipToBounds()) {
         val pageWidth = with(LocalDensity.current) { maxWidth.toPx() }
         val offset = if (isSettling) settleOffset.value else dragOffset
         Box(
@@ -181,6 +182,7 @@ internal fun WeekDayBar(
                 WeekDateCells(
                     start = visibleWeekStart.plusWeeks(dragDirection.toLong()),
                     selectedDate = selectedDate,
+                    trainedDates = trainedDates,
                     onSelect = selectDate,
                     modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = offset + pageWidth * dragDirection },
                 )
@@ -188,6 +190,7 @@ internal fun WeekDayBar(
             WeekDateCells(
                 start = visibleWeekStart,
                 selectedDate = selectedDate,
+                trainedDates = trainedDates,
                 onSelect = selectDate,
                 modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = offset },
             )
@@ -199,64 +202,94 @@ internal fun WeekDayBar(
 private fun WeekDateCells(
     start: LocalDate,
     selectedDate: LocalDate,
+    trainedDates: Set<String> = emptySet(),
     onSelect: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
     val selectedIndex = ChronoUnit.DAYS.between(start, selectedDate).toInt()
-    BoxWithConstraints(modifier = modifier) {
-        val cellWidth = maxWidth / 7
-        if (selectedIndex in 0..6) {
-            val highlightX = (cellWidth - 34.dp) / 2 + cellWidth * selectedIndex
-            val animatedHighlightX by animateDpAsState(
-                targetValue = highlightX,
-                animationSpec = tween(durationMillis = 260),
-                label = "selected date highlight",
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = animatedHighlightX)
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
+    Column(modifier = modifier) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cellWidth = maxWidth / 7
+            if (selectedIndex in 0..6) {
+                val highlightX = (cellWidth - 34.dp) / 2 + cellWidth * selectedIndex
+                val animatedHighlightX by animateDpAsState(
+                    targetValue = highlightX,
+                    animationSpec = tween(durationMillis = 260),
+                    label = "selected date highlight",
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = animatedHighlightX)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                repeat(7) { i ->
+                    val d = start.plusDays(i.toLong())
+                    val isSelected = d == selectedDate
+                    val isToday = d == today
+                    Column(
+                        modifier = Modifier.weight(1f).clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(d) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            weekdayLabels[i],
+                            fontSize = 12.sp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (isToday && !isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                d.dayOfMonth.toString(),
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    isToday -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                }
+            }
         }
+        Spacer(Modifier.height(3.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             repeat(7) { i ->
                 val d = start.plusDays(i.toLong())
+                val hasWorkout = d.toString() in trainedDates
                 val isSelected = d == selectedDate
-                val isToday = d == today
-                Column(
-                    modifier = Modifier.weight(1f).clickable(
+                Box(
+                    modifier = Modifier.weight(1f).height(5.dp).clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) { onSelect(d) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        weekdayLabels[i],
-                        fontSize = 12.sp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (isToday && !isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            d.dayOfMonth.toString(),
-                            color = when {
-                                isSelected -> MaterialTheme.colorScheme.onPrimary
-                                isToday -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = 14.sp,
+                    if (hasWorkout) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                ),
                         )
                     }
                 }

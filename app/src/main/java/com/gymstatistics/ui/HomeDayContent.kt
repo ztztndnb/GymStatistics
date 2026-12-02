@@ -10,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -143,6 +146,21 @@ private fun WorkoutDayContent(
     }
 }
 
+internal fun trainedDateKeys(sessions: List<SessionRecord>): Set<String> =
+    sessions.asSequence()
+        .filter { session -> session.date.isNotBlank() && session.exercises.any { it.name.isNotBlank() } }
+        .map { it.date }
+        .toSet()
+
+internal fun formatDayTrainingSubtitle(exercises: List<ExerciseRecord>): String {
+    if (exercises.isEmpty()) return "0 个动作"
+    val totalSets = exercises.sumOf { (it.sets ?: 1).coerceAtLeast(0) }
+    return "${exercises.size} 个动作 · $totalSets 组"
+}
+
+internal fun planProgressFraction(total: Int, completed: Int): Float =
+    if (total <= 0) 0f else (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+
 @Composable
 internal fun DayModeContent(
     mode: WorkoutMode,
@@ -160,10 +178,10 @@ internal fun DayModeContent(
 ) {
     Column(modifier) {
         val exercises = sessions.firstOrNull { it.date == date.toString() }?.exercises.orEmpty()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("当天训练", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("${exercises.size} 个动作", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(formatDayTrainingSubtitle(exercises), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { onModeChange(if (mode == WorkoutMode.MANUAL) WorkoutMode.PLAN else WorkoutMode.MANUAL) }) {
                 Text(if (mode == WorkoutMode.MANUAL) "手动模式" else "计划模式", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -213,12 +231,46 @@ private fun PlannedDayContent(
         return
     }
     Column(modifier = modifier) {
-        Text(
-            if (day.restDay) "${planWeekdayLabel(day.weekday)}（休息日）" else "${planWeekdayLabel(day.weekday)}（计划动作）",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            color = MaterialTheme.colorScheme.outline,
-            fontSize = 13.sp,
-        )
+        val totalPlanned = day.exercises.size
+        val completedCount = completedExercises.size
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (day.restDay) "${planWeekdayLabel(day.weekday)}（休息日）" else "${planWeekdayLabel(day.weekday)}（计划动作）",
+                color = MaterialTheme.colorScheme.outline,
+                fontSize = 13.sp,
+            )
+            if (!day.restDay && totalPlanned > 0) {
+                Text(
+                    "已完成 $completedCount / $totalPlanned",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        if (!day.restDay && totalPlanned > 0) {
+            val progress by animateFloatAsState(
+                targetValue = planProgressFraction(totalPlanned, completedCount),
+                animationSpec = tween(260),
+                label = "plan-progress",
+            )
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                strokeCap = StrokeCap.Round,
+            )
+        }
         LazyColumn(modifier = Modifier.weight(1f)) {
             itemsIndexed(pendingExercises, key = { index, exercise -> "pending-${exercise.id}#$index" }) { _, exercise ->
                 PlannedExerciseCard(
@@ -230,7 +282,11 @@ private fun PlannedDayContent(
             }
             if (completedExercises.isNotEmpty()) {
                 item(key = "completed-plan-group") {
-                    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = gymCardColors(),
+                    ) {
                         Column {
                             Row(
                                 modifier = Modifier
@@ -283,7 +339,11 @@ private fun PlannedExerciseCard(
     onComplete: () -> Unit,
     onCancelComplete: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = gymCardColors(),
+    ) {
         if (completed) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -467,12 +527,12 @@ private fun ActionItemCard(
             CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         },
     ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Icon(Icons.Rounded.FitnessCenter, null, Modifier.padding(10.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Rounded.FitnessCenter, null, Modifier.padding(9.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(exercise.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                     if (exercise.plannedExerciseId != null) {
@@ -484,18 +544,30 @@ private fun ActionItemCard(
                         )
                     }
                 }
-                if (exercise.muscles.isNotEmpty()) Text(exercise.muscles.joinToString("、") { it.name }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    exerciseLine(exercise),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val summary = exerciseLine(exercise)
+                if (summary.isNotBlank()) {
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (exercise.muscles.isNotEmpty()) {
+                    Text(
+                        exercise.muscles.joinToString("、") { it.name },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 exercise.note.takeIf { it.isNotBlank() }?.let { note ->
                     Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                 }
             }
             Box {
-                IconButton(onClick = { showActions = true }) { Icon(Icons.Filled.MoreVert, "动作操作") }
+                IconButton(onClick = { showActions = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Filled.MoreVert, "动作操作")
+                }
                 DropdownMenu(showActions, { showActions = false }) {
                     DropdownMenuItem(text = { Text("编辑") }, onClick = { showActions = false; onEdit() })
                     DropdownMenuItem(text = { Text("在动作库中查看") }, onClick = { showActions = false; onOpenAction() })

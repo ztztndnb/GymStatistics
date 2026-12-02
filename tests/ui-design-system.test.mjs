@@ -67,3 +67,16 @@ test("statistics and body line charts support tap and horizontal drag point insp
   assert.match(stats, /InteractiveLineChart\(/);
   assert.match(body, /InteractiveLineChart\(/);
 });
+
+test("home screen shows week trained-day dots, tonal record button, total sets, and plan progress", () => {
+  const gymApp = read("app/src/main/java/com/gymstatistics/ui/GymApp.kt");
+  const dateNav = read("app/src/main/java/com/gymstatistics/ui/DateNavigationBar.kt");
+  const homeDay = read("app/src/main/java/com/gymstatistics/ui/HomeDayContent.kt");
+
+  assert.match(gymApp, /trainedDateKeys\(workoutData\.sessions\)/);
+  assert.match(gymApp, /FilledTonalButton\(/);
+  assert.match(dateNav, /trainedDates: Set<String> = emptySet\(\)/);
+  assert.match(homeDay, /fun formatDayTrainingSubtitle\(/);
+  assert.match(homeDay, /LinearProgressIndicator\(/);
+  assert.match(homeDay, /已完成 \$completedCount \/ \$totalPlanned/);
+});

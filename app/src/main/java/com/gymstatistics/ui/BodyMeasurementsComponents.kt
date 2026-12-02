@@ -29,17 +29,33 @@ internal fun bodySummary(body: BodyData, record: BodyDayRecord): String = body.m
 internal fun BodyDaySummary(data: BodyData?, date: LocalDate, loaded: Boolean, onOpen: () -> Unit) {
     val body = data ?: BodyData()
     val record = body.records.find { it.date == date.toString() }
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("身体数据", style = MaterialTheme.typography.titleSmall)
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = gymCardColors(),
+    ) {
+        Row(
+            Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("身体数据", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 Text(
                     if (!loaded) "正在读取…" else record?.let { bodySummary(body, it) } ?: "这一天尚未记录",
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onOpen, enabled = loaded) { Text(if (record == null) "记录身体数据" else "编辑身体数据") }
+            TextButton(
+                onClick = onOpen,
+                enabled = loaded,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(if (record == null) "记录身体数据" else "编辑身体数据", style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }
