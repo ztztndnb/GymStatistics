@@ -327,6 +327,7 @@ fun GymApp(viewModel: GymViewModel) {
                                                 onReorderManual = { id, direction -> viewModel.reorderExercises(selectedDate.plusDays(dragDirection.toLong()).toString(), id, direction) },
                                                 onCompletePlan = { id -> viewModel.completePlannedExercise(selectedDate.plusDays(dragDirection.toLong()).toString(), id) },
                                                 onCancelComplete = { id -> viewModel.cancelPlannedExercise(selectedDate.plusDays(dragDirection.toLong()).toString(), id) },
+                                                onOpenPlan = { navigation = navigation.selectTab(MainTab.PLAN) },
                                             )
                                         }
                                         DayModeContent(
@@ -344,6 +345,7 @@ fun GymApp(viewModel: GymViewModel) {
                                             onReorderManual = { id, direction -> viewModel.reorderExercises(dateKey, id, direction) },
                                             onCompletePlan = { id -> viewModel.completePlannedExercise(dateKey, id) },
                                             onCancelComplete = { id -> viewModel.cancelPlannedExercise(dateKey, id) },
+                                            onOpenPlan = { navigation = navigation.selectTab(MainTab.PLAN) },
                                         )
                                     }
                                 }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -94,9 +95,12 @@ private fun WorkoutDayContent(
     var activeDraggedId by remember(date) { mutableStateOf<String?>(null) }
     val fallbackRowHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
     if (dayExercises.isEmpty()) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text("这一天没有训练记录", color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
-        }
+        GymEmptyState(
+            icon = Icons.Rounded.FitnessCenter,
+            title = "这一天没有训练记录",
+            subtitle = "点击下方“记录动作”记下今天的训练",
+            modifier = modifier,
+        )
     } else {
         Column(modifier = modifier) {
             session?.note?.takeIf { it.isNotBlank() }?.let { note ->
@@ -175,6 +179,7 @@ internal fun DayModeContent(
     onReorderManual: (String, Int) -> Unit,
     onCompletePlan: (String) -> Unit,
     onCancelComplete: (String) -> Unit,
+    onOpenPlan: () -> Unit = {},
 ) {
     Column(modifier) {
         val exercises = sessions.firstOrNull { it.date == date.toString() }?.exercises.orEmpty()
@@ -205,6 +210,7 @@ internal fun DayModeContent(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 onComplete = onCompletePlan,
                 onCancelComplete = onCancelComplete,
+                onOpenPlan = onOpenPlan,
             )
         }
     }
@@ -218,6 +224,7 @@ private fun PlannedDayContent(
     modifier: Modifier = Modifier,
     onComplete: (String) -> Unit,
     onCancelComplete: (String) -> Unit,
+    onOpenPlan: () -> Unit = {},
 ) {
     val day = plan?.days?.firstOrNull { it.weekday == planDayIndex(date) }
     val completed = completedPlanExerciseIds(sessions.firstOrNull { it.date == date.toString() })
@@ -225,9 +232,14 @@ private fun PlannedDayContent(
     val completedExercises = day?.exercises?.filter { it.id in completed }.orEmpty()
     var completedExpanded by remember(date) { mutableStateOf(false) }
     if (day == null || (day.exercises.isEmpty() && !day.restDay)) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text("这一天还没有训练计划", color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
-        }
+        GymEmptyState(
+            icon = Icons.Rounded.CalendarMonth,
+            title = "这一天还没有训练计划",
+            subtitle = "在训练计划页安排好每周动作后，即可按计划一键打卡",
+            actionLabel = "去编辑训练计划",
+            onAction = onOpenPlan,
+            modifier = modifier,
+        )
         return
     }
     Column(modifier = modifier) {

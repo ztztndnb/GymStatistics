@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -424,9 +425,12 @@ internal fun FoodAnalysisHistory(
     modifier: Modifier = Modifier,
 ) {
     if (records.isEmpty()) {
-        Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("暂无食物分析记录", color = MaterialTheme.colorScheme.outline)
-        }
+        GymEmptyState(
+            icon = Icons.Rounded.RestaurantMenu,
+            title = "暂无食物分析记录",
+            subtitle = "拍摄食物或营养成分表并保存后，可在此随时回看与编辑",
+            modifier = modifier.fillMaxSize(),
+        )
         return
     }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -70,6 +70,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gymstatistics.data.ActionPersonalRecords
@@ -148,9 +149,12 @@ internal fun HistoryScreen(
             val act = name?.let { n -> actions.firstOrNull { it.name == n } }
             if (act == null) {
                 if (actions.isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                        Text("暂无已添加的动作", color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
-                    }
+                    GymEmptyState(
+                        icon = Icons.Rounded.FitnessCenter,
+                        title = "暂无已添加的动作",
+                        subtitle = "记录第一条训练动作后，这里会自动汇总历史与最佳记录",
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                    )
                 } else {
                     LazyColumn(modifier = Modifier.padding(padding).fillMaxSize()) {
                         item {
@@ -483,7 +487,7 @@ private fun HistoryRecordSortControls(
     }
 }
 
-private val hanLatinTransliterator = Transliterator.getInstance("Han-Latin")
+private val hanLatinTransliterator: Transliterator by lazy { Transliterator.getInstance("Han-Latin") }
 
 internal fun actionMatchesQuery(
     name: String,
@@ -531,17 +535,81 @@ private fun fatigueInfoOf(
         }
 }
 
+internal fun formatActionPreviewBadge(summary: ActionSummary): String? {
+    val prs = computeActionPrs(summary.records)
+    val weightPr = prs.maxWeight
+    if (weightPr != null) {
+        val unitText = if (weightPr.unit.isNotEmpty()) weightPr.unit else ""
+        return "PR ${formatPrNumber(weightPr.value)}$unitText"
+    }
+    val countPr = prs.maxTotalCount
+    if (countPr != null) {
+        return "PR ${formatPrNumber(countPr.value)}个"
+    }
+    return null
+}
+
+internal fun formatActionLatestMeta(summary: ActionSummary): String {
+    val latest = summary.records.firstOrNull()
+    val latestLine = latest?.let(::recordLine).orEmpty()
+    return if (latestLine.isNotBlank()) {
+        "${summary.addedCount} 条记录 · 最近 $latestLine"
+    } else {
+        "${summary.addedCount} 条记录"
+    }
+}
+
 @Composable
 internal fun ActionRow(a: ActionSummary, fatigueInfo: String?, onClick: () -> Unit) {
+    val prBadge = remember(a) { formatActionPreviewBadge(a) }
+    val metaText = remember(a) { formatActionLatestMeta(a) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Icon(Icons.Rounded.FitnessCenter, null, Modifier.padding(10.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(a.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (a.muscles.isNotEmpty()) Text(a.muscles.joinToString("、") { it.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${a.addedCount} 条记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        a.name,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (prBadge != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                prBadge,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (a.muscles.isNotEmpty()) {
+                    Text(
+                        a.muscles.joinToString("、") { it.name },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    metaText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (fatigueInfo != null) {
                     Text(
                         "相关肌群近期训练过",

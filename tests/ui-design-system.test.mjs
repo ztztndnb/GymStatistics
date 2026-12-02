@@ -93,3 +93,21 @@ test("training plan day editor uses side-by-side add actions and multi-weekday c
   assert.match(planUi, /复制到其他天…/);
   assert.match(planUi, /private fun CopyPlanDayDialog\(/);
 });
+
+test("empty states use unified GymEmptyState and action rows show PR badge and latest preview", () => {
+  const design = read("app/src/main/java/com/gymstatistics/ui/GymDesign.kt");
+  const homeDay = read("app/src/main/java/com/gymstatistics/ui/HomeDayContent.kt");
+  const gymApp = read("app/src/main/java/com/gymstatistics/ui/GymApp.kt");
+  const history = read("app/src/main/java/com/gymstatistics/ui/HistoryScreen.kt");
+  const foodReport = read("app/src/main/java/com/gymstatistics/ui/FoodAnalysisReportComponents.kt");
+
+  assert.match(design, /internal fun GymEmptyState\(/);
+  assert.match(homeDay, /GymEmptyState\([\s\S]*这一天没有训练记录/);
+  assert.match(homeDay, /GymEmptyState\([\s\S]*去编辑训练计划/);
+  assert.match(gymApp, /onOpenPlan\s*=\s*\{\s*navigation\s*=\s*navigation\.selectTab\(MainTab\.PLAN\)\s*\}/);
+  assert.match(history, /GymEmptyState\([\s\S]*暂无已添加的动作/);
+  assert.match(history, /internal fun formatActionPreviewBadge\(/);
+  assert.match(history, /internal fun formatActionLatestMeta\(/);
+  assert.match(foodReport, /GymEmptyState\([\s\S]*暂无食物分析记录/);
+});
+
