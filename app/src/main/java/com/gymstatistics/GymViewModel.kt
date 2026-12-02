@@ -133,6 +133,8 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     private val workoutModeState = mutableStateOf(workoutPrefs.getWorkoutMode())
     val workoutMode: WorkoutMode
         get() = workoutModeState.value
+    var lastWorkoutUnit by mutableStateOf(workoutPrefs.getLastUnit())
+        private set
     var syncState by mutableStateOf(SyncUiState())
         private set
     var foodState by mutableStateOf(FoodAnalysisUiState())
@@ -256,9 +258,18 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         persist(current.copy(sessions = newSessions)) { error ->
-            if (error == null) message = "已保存 ${exercise.name}"
+            if (error == null) {
+                rememberWorkoutUnit(withId.unit)
+                message = "已保存 ${exercise.name}"
+            }
             completed(error)
         }
+    }
+
+    private fun rememberWorkoutUnit(unit: String) {
+        val clean = unit.trim()
+        lastWorkoutUnit = clean
+        workoutPrefs.setLastUnit(clean)
     }
 
     fun reorderExercises(date: String, exerciseId: String, direction: Int) {
@@ -290,6 +301,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             id = if (exercise.id.isBlank() || idAlreadyUsed) UUID.randomUUID().toString() else exercise.id,
             name = exercise.name.trim(),
         )
+        rememberWorkoutUnit(withId.unit)
         saveTrainingPlan(plan.copy(days = plan.days.map { if (it.weekday == weekday) day.copy(exercises = day.exercises + withId) else it }))
     }
 
@@ -303,6 +315,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             message = "计划动作 ID 重复，无法保存"
             return
         }
+        rememberWorkoutUnit(exercise.unit)
         saveTrainingPlan(plan.copy(days = plan.days.map { day ->
             if (day.weekday != weekday) day else day.copy(
                 exercises = day.exercises.map { if (it.id == exercise.id) exercise.copy(name = exercise.name.trim()) else it },
@@ -411,6 +424,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
                 if (exercise.name == updated.name) exercise.copy(muscles = updated.muscles) else exercise
             })
         }
+        rememberWorkoutUnit(updated.unit)
         persist(current.copy(sessions = newSessions))
         message = "已更新 ${updated.name}"
     }

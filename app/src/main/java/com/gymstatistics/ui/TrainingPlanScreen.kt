@@ -9,6 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +50,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -145,6 +145,7 @@ internal fun TrainingPlanPage(viewModel: GymViewModel, onBack: () -> Unit) {
     editing?.let { (weekday, initial) ->
         PlannedExerciseEditorDialog(
             initial = initial,
+            defaultUnit = viewModel.lastWorkoutUnit,
             isEditing = editingExisting,
             onDismiss = { editing = null },
             onConfirm = { exercise ->
@@ -309,10 +310,10 @@ private fun PlanDayExerciseRow(
     }
 }
 
-private class PlannedExerciseDraft(initial: PlannedExercise? = null) {
+private class PlannedExerciseDraft(initial: PlannedExercise? = null, defaultUnit: String = "kg") {
     var name by mutableStateOf(initial?.name ?: "")
     var data by mutableStateOf(initial?.data?.let { fmtNum(it) } ?: "")
-    var unit by mutableStateOf(initial?.unit ?: "磅")
+    var unit by mutableStateOf(initial?.unit ?: defaultUnit)
     var count by mutableStateOf(initial?.count?.toString() ?: "")
     var sets by mutableStateOf(initial?.sets?.toString() ?: "")
     var note by mutableStateOf(initial?.note ?: "")
@@ -324,19 +325,19 @@ private class PlannedExerciseDraft(initial: PlannedExercise? = null) {
 @Composable
 private fun PlannedExerciseEditorDialog(
     initial: PlannedExercise?,
+    defaultUnit: String,
     isEditing: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (PlannedExercise) -> Unit,
 ) {
     var showMuscles by remember { mutableStateOf(false) }
-    val draft = remember(initial?.id) { PlannedExerciseDraft(initial) }
-    val fieldColors = TextFieldDefaults.colors(
-        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        focusedIndicatorColor = Color.Transparent,
-        unfocusedIndicatorColor = Color.Transparent,
-    )
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    val draft = remember(initial?.id, defaultUnit) { PlannedExerciseDraft(initial, defaultUnit) }
+    val fieldColors = gymInputFieldColors()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (isEditing) "编辑计划动作" else "添加计划动作", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -344,22 +345,27 @@ private fun PlannedExerciseEditorDialog(
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
                 TextField(value = draft.name, onValueChange = { draft.name = it }, colors = fieldColors, shape = RoundedCornerShape(14.dp), label = { Text("动作名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     TextField(value = draft.data, onValueChange = { draft.data = it }, colors = fieldColors, shape = RoundedCornerShape(14.dp), label = { Text("数据") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     TextField(value = draft.unit, onValueChange = { draft.unit = it }, colors = fieldColors, shape = RoundedCornerShape(14.dp), label = { Text("单位") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    TextButton(onClick = { draft.unit = "" }) { Text("无单位") }
-                    TextButton(onClick = { draft.unit = "磅" }) { Text("磅") }
-                    TextButton(onClick = { draft.unit = "kg" }) { Text("kg") }
-                    TextButton(onClick = { draft.unit = "lbs" }) { Text("lbs") }
+                val currentUnit = draft.unit.trim()
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+                ) {
+                    GymUnitFilterChip("无单位", currentUnit.isEmpty()) { draft.unit = "" }
+                    GymUnitFilterChip("kg", currentUnit.equals("kg", ignoreCase = true)) { draft.unit = "kg" }
+                    GymUnitFilterChip("磅", currentUnit == "磅") { draft.unit = "磅" }
+                    GymUnitFilterChip("lbs", currentUnit.equals("lbs", ignoreCase = true)) { draft.unit = "lbs" }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     TextField(value = draft.count, onValueChange = { draft.count = it }, colors = fieldColors, shape = RoundedCornerShape(14.dp), label = { Text("个数(每组)") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     TextField(value = draft.sets, onValueChange = { draft.sets = it }, colors = fieldColors, shape = RoundedCornerShape(14.dp), label = { Text("组数") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
+                Spacer(Modifier.height(10.dp))
                 TextField(value = draft.note, onValueChange = { draft.note = it }, colors = fieldColors, shape = RoundedCornerShape(14.dp), label = { Text("备注") }, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = { showMuscles = true }, modifier = Modifier.fillMaxWidth()) { Text("选择锻炼肌群") }
                 if (draft.muscles.isNotEmpty()) Text("已选择肌肉：${draft.muscles.joinToString("、") { it.name }}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)

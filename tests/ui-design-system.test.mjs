@@ -33,3 +33,22 @@ test("settings, sync, food report, and statistics body card use consistent neutr
   assert.match(bodyComp, /Text\("身体变化", style = MaterialTheme\.typography\.titleMedium, fontWeight = FontWeight\.SemiBold\)/);
   assert.match(stats, /BodyChangesCard\(data\.bodyData, today, showDivider = true\)/);
 });
+
+test("workout entry uses ModalBottomSheet with remembered unit chips and clearable search field", () => {
+  const design = read("app/src/main/java/com/gymstatistics/ui/GymDesign.kt");
+  const entry = read("app/src/main/java/com/gymstatistics/ui/WorkoutEntryDialogs.kt");
+  const plan = read("app/src/main/java/com/gymstatistics/ui/TrainingPlanScreen.kt");
+  const prefs = read("app/src/main/java/com/gymstatistics/data/WorkoutPreferences.kt");
+  const vm = read("app/src/main/java/com/gymstatistics/GymViewModel.kt");
+
+  assert.match(design, /contentDescription = "清空搜索"/);
+  assert.match(design, /fun GymUnitFilterChip\(/);
+  assert.match(entry, /ModalBottomSheet\(/);
+  assert.match(entry, /GymUnitFilterChip\(/);
+  assert.match(entry, /defaultUnit = viewModel\.lastWorkoutUnit/);
+  assert.match(plan, /GymUnitFilterChip\(/);
+  assert.match(plan, /defaultUnit = viewModel\.lastWorkoutUnit/);
+  assert.match(prefs, /fun getLastUnit\(\): String/);
+  assert.match(prefs, /fun setLastUnit\(unit: String\)/);
+  assert.match(vm, /var lastWorkoutUnit by mutableStateOf\(workoutPrefs\.getLastUnit\(\)\)/);
+});

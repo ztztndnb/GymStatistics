@@ -142,9 +142,10 @@ test("completed plan actions collapse into a separate expandable group below pen
   assert.match(gymAppSource, /completedExercises\.forEach/);
 });
 
-test("new workout and plan action drafts default to the pound unit", () => {
-  assert.match(gymAppSource, /private class ExerciseDraft[\s\S]*initial\?\.unit \?\: "磅"/);
-  assert.match(gymAppSource, /private class PlannedExerciseDraft[\s\S]*initial\?\.unit \?\: "磅"/);
+test("new workout and plan action drafts default to the remembered unit", () => {
+  assert.match(gymAppSource, /private class ExerciseDraft[\s\S]*initial\?\.unit \?\: defaultUnit/);
+  assert.match(gymAppSource, /private class PlannedExerciseDraft[\s\S]*initial\?\.unit \?\: defaultUnit/);
+  assert.match(workoutPrefsSource, /DEFAULT_WORKOUT_UNIT = "kg"/);
 });
 
 test("training plan action editor exposes unit choices", () => {
@@ -160,7 +161,7 @@ test("LAN sync includes plan data and keeps date imports session-scoped", () => 
 });
 
 test("release metadata and README are bumped for the current release", () => {
-  assert.match(buildSource, /versionCode = 87/);
-  assert.match(buildSource, /versionName = "1\.6\.0"/);
-  assert.match(readmeSource, /GymStatistics 1\.6\.0\.apk/);
+  assert.match(buildSource, /versionCode = 88/);
+  assert.match(buildSource, /versionName = "1\.6\.1"/);
+  assert.match(readmeSource, /GymStatistics 1\.6\.1\.apk/);
 });

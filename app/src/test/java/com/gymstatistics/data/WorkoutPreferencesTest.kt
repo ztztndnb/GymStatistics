@@ -17,4 +17,17 @@ class WorkoutPreferencesTest {
         assertEquals("MANUAL", serializeWorkoutMode(WorkoutMode.MANUAL))
         assertEquals("PLAN", serializeWorkoutMode(WorkoutMode.PLAN))
     }
+
+    @Test
+    fun parsesAndSerializesLastUsedUnitWithKgDefaultAndBlankDistinction() {
+        assertEquals(DEFAULT_WORKOUT_UNIT, parseStoredWorkoutUnit(null, hasStoredValue = false))
+        assertEquals(DEFAULT_WORKOUT_UNIT, parseStoredWorkoutUnit("", hasStoredValue = false))
+        assertEquals("", parseStoredWorkoutUnit("", hasStoredValue = true))
+        assertEquals("", parseStoredWorkoutUnit("   ", hasStoredValue = true))
+        assertEquals("lbs", parseStoredWorkoutUnit("  lbs ", hasStoredValue = true))
+        assertEquals("磅", parseStoredWorkoutUnit("磅", hasStoredValue = true))
+
+        assertEquals("kg", serializeWorkoutUnit(" kg "))
+        assertEquals("", serializeWorkoutUnit("   "))
+    }
 }
