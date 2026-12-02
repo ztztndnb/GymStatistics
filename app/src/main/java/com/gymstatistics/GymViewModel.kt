@@ -346,11 +346,19 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun copyTrainingPlanDay(sourceWeekday: Int, targetWeekday: Int) {
-        if (sourceWeekday !in 1..7 || targetWeekday !in 1..7 || sourceWeekday == targetWeekday) return
-        val plan = workoutData.trainingPlan ?: return
-        val source = plan.days.firstOrNull { it.weekday == sourceWeekday } ?: return
-        val copied = com.gymstatistics.data.copyPlanDay(source, targetWeekday)
-        saveTrainingPlan(plan.copy(days = plan.days.map { if (it.weekday == targetWeekday) copied else it }))
+        copyTrainingPlanDayToWeekdays(sourceWeekday, setOf(targetWeekday))
+    }
+
+    fun copyTrainingPlanDayToWeekdays(sourceWeekday: Int, targetWeekdays: Set<Int>) {
+        if (sourceWeekday !in 1..7) return
+        val targets = targetWeekdays.filter { it in 1..7 && it != sourceWeekday }.sorted()
+        if (targets.isEmpty()) return
+        val plan = workoutData.trainingPlan ?: TrainingPlan()
+        val updated = com.gymstatistics.data.copyPlanDayToWeekdays(plan, sourceWeekday, targets.toSet())
+        saveTrainingPlan(updated)
+        val names = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+        val targetText = targets.joinToString("、") { names[it] }
+        message = "已复制${names[sourceWeekday]}计划到$targetText"
     }
 
     fun setPlanRestDay(weekday: Int, restDay: Boolean) {

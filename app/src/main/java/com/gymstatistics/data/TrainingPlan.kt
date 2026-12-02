@@ -70,6 +70,25 @@ fun copyPlanDay(source: TrainingPlanDay, targetWeekday: Int): TrainingPlanDay =
         exercises = source.exercises.map { it.copy(id = UUID.randomUUID().toString()) },
     )
 
+/** Copies [sourceWeekday] into each valid target weekday (excluding itself), assigning fresh IDs per day. */
+fun copyPlanDayToWeekdays(
+    plan: TrainingPlan,
+    sourceWeekday: Int,
+    targetWeekdays: Set<Int>,
+): TrainingPlan {
+    if (sourceWeekday !in 1..7) return plan
+    val validTargets = targetWeekdays.filter { it in 1..7 && it != sourceWeekday }.toSet()
+    if (validTargets.isEmpty()) return plan
+    val normalizedDays = (1..7).map { weekday ->
+        plan.days.firstOrNull { it.weekday == weekday } ?: TrainingPlanDay(weekday)
+    }
+    val source = normalizedDays.first { it.weekday == sourceWeekday }
+    val updatedDays = normalizedDays.map { day ->
+        if (day.weekday in validTargets) copyPlanDay(source, day.weekday) else day
+    }
+    return plan.copy(days = updatedDays)
+}
+
 fun latestExerciseForName(sessions: List<SessionRecord>, name: String): ExerciseRecord? =
     sessions
         .asSequence()

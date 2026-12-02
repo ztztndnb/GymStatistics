@@ -50,6 +50,36 @@ class TrainingPlanTest {
     }
 
     @Test
+    fun copyPlanDayToWeekdaysSupportsMultipleTargetsWithUniqueIdsAndIgnoresInvalid() {
+        val plan = TrainingPlan(
+            days = (1..7).map { weekday ->
+                if (weekday == 1) {
+                    TrainingPlanDay(
+                        weekday = 1,
+                        exercises = listOf(PlannedExercise(id = "src-1", name = "卧推", data = 80.0, unit = "kg", count = 8, sets = 4)),
+                    )
+                } else {
+                    TrainingPlanDay(weekday = weekday)
+                }
+            },
+        )
+
+        val updated = copyPlanDayToWeekdays(plan, sourceWeekday = 1, targetWeekdays = setOf(1, 4, 6, 99))
+        val day1 = updated.days.first { it.weekday == 1 }
+        val day2 = updated.days.first { it.weekday == 2 }
+        val day4 = updated.days.first { it.weekday == 4 }
+        val day6 = updated.days.first { it.weekday == 6 }
+
+        assertEquals("src-1", day1.exercises.single().id)
+        assertTrue(day2.exercises.isEmpty())
+        assertEquals("卧推", day4.exercises.single().name)
+        assertEquals("卧推", day6.exercises.single().name)
+        assertNotEquals("src-1", day4.exercises.single().id)
+        assertNotEquals("src-1", day6.exercises.single().id)
+        assertNotEquals(day4.exercises.single().id, day6.exercises.single().id)
+    }
+
+    @Test
     fun plannedRecordKeepsPlanIdAndUsesNewActualId() {
         val record = exerciseRecordForPlan(
             PlannedExercise(id = "p1", name = "卧推"),

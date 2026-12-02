@@ -35,15 +35,20 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -95,6 +100,7 @@ internal fun TrainingPlanPage(viewModel: GymViewModel, onBack: () -> Unit) {
     val plan = workoutData.trainingPlan ?: TrainingPlan()
     var editing by remember { mutableStateOf<Pair<Int, PlannedExercise?>?>(null) }
     var historyPickerDay by remember { mutableStateOf<Int?>(null) }
+    var copyingFromDay by remember { mutableStateOf<Int?>(null) }
     var expandedWeekday by rememberSaveable { mutableStateOf(1) }
     var editingExisting by remember { mutableStateOf(false) }
 
@@ -135,7 +141,7 @@ internal fun TrainingPlanPage(viewModel: GymViewModel, onBack: () -> Unit) {
                     onEdit = { editingExisting = true; editing = weekday to it },
                     onDelete = { viewModel.deletePlannedExercise(weekday, it) },
                     onMove = { id, direction -> viewModel.reorderPlannedExercises(weekday, id, direction) },
-                    onCopyNext = { viewModel.copyTrainingPlanDay(weekday, if (weekday == 7) 1 else weekday + 1) },
+                    onOpenCopyDialog = { copyingFromDay = weekday },
                 )
             }
             item { Spacer(Modifier.height(16.dp)) }
@@ -167,6 +173,18 @@ internal fun TrainingPlanPage(viewModel: GymViewModel, onBack: () -> Unit) {
             },
         )
     }
+
+    copyingFromDay?.let { sourceWeekday ->
+        CopyPlanDayDialog(
+            sourceWeekday = sourceWeekday,
+            days = plan.days,
+            onDismiss = { copyingFromDay = null },
+            onConfirm = { targets ->
+                viewModel.copyTrainingPlanDayToWeekdays(sourceWeekday, targets)
+                copyingFromDay = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -180,7 +198,7 @@ private fun PlanDayEditor(
     onEdit: (PlannedExercise) -> Unit,
     onDelete: (String) -> Unit,
     onMove: (String, Int) -> Unit,
-    onCopyNext: () -> Unit,
+    onOpenCopyDialog: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -198,7 +216,7 @@ private fun PlanDayEditor(
             Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (expanded) "收起当天计划" else "展开当天计划")
         }
         AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (day.restDay) "动作保留，休息日不执行" else "按下方顺序安排训练",
@@ -221,17 +239,96 @@ private fun PlanDayEditor(
                         )
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                    Button(onClick = onAdd, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) { Text("添加动作") }
-                    TextButton(onClick = onAddFromHistory, modifier = Modifier.fillMaxWidth()) { Text("从历史动作选择") }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onAdd,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    ) { Text("添加动作", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    OutlinedButton(
+                        onClick = onAddFromHistory,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    ) { Text("从历史动作选择", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                TextButton(onClick = onCopyNext, modifier = Modifier.fillMaxWidth()) {
-                    Text("复制到${planWeekdayLabel(if (day.weekday == 7) 1 else day.weekday + 1)}")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onOpenCopyDialog) {
+                        Text("复制到其他天…")
+                    }
                 }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
+}
+
+@Composable
+private fun CopyPlanDayDialog(
+    sourceWeekday: Int,
+    days: List<TrainingPlanDay>,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<Int>) -> Unit,
+) {
+    val candidates = remember(sourceWeekday) { (1..7).filter { it != sourceWeekday } }
+    var selected by remember(sourceWeekday) { mutableStateOf<Set<Int>>(emptySet()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("复制${planWeekdayLabel(sourceWeekday)}计划到") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "可多选目标星期；目标天原有的计划动作将被替换为当前天内容。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                candidates.forEach { target ->
+                    val targetDay = days.firstOrNull { it.weekday == target } ?: TrainingPlanDay(target)
+                    val checked = target in selected
+                    val statusText = when {
+                        targetDay.restDay -> "休息日（将被覆盖）"
+                        targetDay.exercises.isEmpty() -> "0 个动作"
+                        else -> "已有 ${targetDay.exercises.size} 个动作（将被覆盖）"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selected = if (checked) selected - target else selected + target
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { isChecked ->
+                                selected = if (isChecked) selected + target else selected - target
+                            },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(planWeekdayLabel(target), fontWeight = FontWeight.Medium)
+                            Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = selected.isNotEmpty(), onClick = { onConfirm(selected) }) {
+                Text("确认复制")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

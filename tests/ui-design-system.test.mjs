@@ -80,3 +80,16 @@ test("home screen shows week trained-day dots, tonal record button, total sets, 
   assert.match(homeDay, /LinearProgressIndicator\(/);
   assert.match(homeDay, /已完成 \$completedCount \/ \$totalPlanned/);
 });
+
+test("training plan day editor uses side-by-side add actions and multi-weekday copy dialog", () => {
+  const planUi = read("app/src/main/java/com/gymstatistics/ui/TrainingPlanScreen.kt");
+  const planModel = read("app/src/main/java/com/gymstatistics/data/TrainingPlan.kt");
+  const vm = read("app/src/main/java/com/gymstatistics/GymViewModel.kt");
+
+  assert.match(planModel, /fun copyPlanDayToWeekdays\(/);
+  assert.match(vm, /fun copyTrainingPlanDayToWeekdays\(/);
+  assert.match(planUi, /FilledTonalButton\([\s\S]*Text\("添加动作"/);
+  assert.match(planUi, /OutlinedButton\([\s\S]*Text\("从历史动作选择"/);
+  assert.match(planUi, /复制到其他天…/);
+  assert.match(planUi, /private fun CopyPlanDayDialog\(/);
+});
