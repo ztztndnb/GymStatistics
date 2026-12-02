@@ -396,7 +396,6 @@ private fun ExerciseEditor(
         ) {
             GymUnitFilterChip("无单位", currentUnit.isEmpty()) { draft.unit = "" }
             GymUnitFilterChip("kg", currentUnit.equals("kg", ignoreCase = true)) { draft.unit = "kg" }
-            GymUnitFilterChip("磅", currentUnit == "磅") { draft.unit = "磅" }
             GymUnitFilterChip("lbs", currentUnit.equals("lbs", ignoreCase = true)) { draft.unit = "lbs" }
         }
         Spacer(Modifier.height(10.dp))

@@ -6,13 +6,14 @@ const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "
 const gymAppFile = read("app/src/main/java/com/gymstatistics/ui/GymApp.kt");
 const homeDayUiFile = read("app/src/main/java/com/gymstatistics/ui/HomeDayContent.kt");
 const trainingPlanUiFile = read("app/src/main/java/com/gymstatistics/ui/TrainingPlanScreen.kt");
+const workoutEntryDialogsFile = read("app/src/main/java/com/gymstatistics/ui/WorkoutEntryDialogs.kt");
 const gymAppSource = [
   gymAppFile,
   homeDayUiFile,
   read("app/src/main/java/com/gymstatistics/ui/DateNavigationBar.kt"),
   trainingPlanUiFile,
   read("app/src/main/java/com/gymstatistics/ui/SettingsSyncScreen.kt"),
-  read("app/src/main/java/com/gymstatistics/ui/WorkoutEntryDialogs.kt"),
+  workoutEntryDialogsFile,
   read("app/src/main/java/com/gymstatistics/ui/HistoryScreen.kt"),
 ].join("\n");
 const workoutPrefsSource = read("app/src/main/java/com/gymstatistics/data/WorkoutPreferences.kt");
@@ -148,10 +149,16 @@ test("new workout and plan action drafts default to the remembered unit", () => 
   assert.match(workoutPrefsSource, /DEFAULT_WORKOUT_UNIT = "kg"/);
 });
 
-test("training plan action editor exposes unit choices", () => {
-  assert.match(gymAppSource, /PlannedExerciseEditorDialog[\s\S]*draft\.unit = "磅"/);
-  assert.match(gymAppSource, /PlannedExerciseEditorDialog[\s\S]*draft\.unit = "kg"/);
-  assert.match(gymAppSource, /PlannedExerciseEditorDialog[\s\S]*draft\.unit = "lbs"/);
+test("workout and training plan editors expose default unit choices without 磅", () => {
+  assert.match(trainingPlanUiFile, /PlannedExerciseEditorDialog[\s\S]*draft\.unit = ""/);
+  assert.match(trainingPlanUiFile, /PlannedExerciseEditorDialog[\s\S]*draft\.unit = "kg"/);
+  assert.match(trainingPlanUiFile, /PlannedExerciseEditorDialog[\s\S]*draft\.unit = "lbs"/);
+  assert.doesNotMatch(trainingPlanUiFile, /GymUnitFilterChip\("磅"/);
+
+  assert.match(workoutEntryDialogsFile, /GymUnitFilterChip\("无单位"[\s\S]*draft\.unit = ""/);
+  assert.match(workoutEntryDialogsFile, /GymUnitFilterChip\("kg"[\s\S]*draft\.unit = "kg"/);
+  assert.match(workoutEntryDialogsFile, /GymUnitFilterChip\("lbs"[\s\S]*draft\.unit = "lbs"/);
+  assert.doesNotMatch(workoutEntryDialogsFile, /GymUnitFilterChip\("磅"/);
 });
 
 test("LAN sync includes plan data and keeps date imports session-scoped", () => {
